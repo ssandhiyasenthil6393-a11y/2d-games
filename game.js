@@ -449,11 +449,29 @@
   }
 
   class Enemy {
-    constructor(x, y, type) {
+    constructor(x, y, type, options = {}) {
       const designs = {
-        slime: { width: 48, height: 40, speed: 42, health: 2 },
-        wisp: { width: 44, height: 54, speed: 68, health: 1 },
-        beetle: { width: 50, height: 38, speed: 34, health: 3 },
+        slime: {
+          width: 48,
+          height: 40,
+          speed: 42,
+          health: 2,
+          detectionDistance: 400,
+        },
+        wisp: {
+          width: 44,
+          height: 54,
+          speed: 68,
+          health: 1,
+          detectionDistance: 320,
+        },
+        beetle: {
+          width: 50,
+          height: 38,
+          speed: 34,
+          health: 3,
+          detectionDistance: 280,
+        },
       };
       const design = designs[type];
       if (!design) {
@@ -463,10 +481,35 @@
       this.type = type;
       this.width = design.width;
       this.height = design.height;
-      this.speed = design.speed;
+      this.speed = options.speed === undefined ? design.speed : options.speed;
       this.health = design.health;
+      this.detectionDistance =
+        options.detectionDistance === undefined
+          ? design.detectionDistance
+          : options.detectionDistance;
+      this.state = "idle";
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
+    }
+
+    /** Detect the player and chase while in range; otherwise remain idle. */
+    update(player, deltaSeconds) {
+      const horizontal =
+        player.x + player.width / 2 - (this.x + this.width / 2);
+      const vertical =
+        player.y + player.height / 2 - (this.y + this.height / 2);
+      const distance = Math.hypot(horizontal, vertical);
+
+      if (distance > this.detectionDistance) {
+        this.state = "idle";
+        return;
+      }
+
+      this.state = "chasing";
+      const stoppingDistance = (this.width + player.width) / 2;
+      if (distance > stoppingDistance && distance > 0) {
+        this.move(horizontal / distance, vertical / distance, deltaSeconds);
+      }
     }
 
     /** Move by elapsed time while keeping the full sprite within the canvas. */
@@ -900,6 +943,9 @@
         Number(keys.has("ArrowUp") || keys.has("KeyW"));
 
       this.player.move(horizontal, vertical, deltaSeconds);
+      for (const enemy of this.enemies) {
+        enemy.update(this.player, deltaSeconds);
+      }
     }
   }
 
