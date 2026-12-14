@@ -87,12 +87,39 @@
     }
 
     /** Render the complete static environment behind future game objects. */
-    render(player, enemies) {
+    render(player, enemies, collisionSystem, debugMode) {
       this.renderBackground();
       for (const enemy of enemies) {
         enemy.render(this.context);
       }
       player.render(this.context);
+
+      if (debugMode) {
+        this.renderCollisionDebug(collisionSystem);
+      }
+    }
+
+    renderCollisionDebug(collisionSystem) {
+      const context = this.context;
+      context.save();
+      context.lineWidth = 2;
+      context.setLineDash([6, 4]);
+      context.strokeStyle = "#56f0a2";
+      const playerBounds = collisionSystem.playerBounds;
+      context.strokeRect(
+        playerBounds.x,
+        playerBounds.y,
+        playerBounds.width,
+        playerBounds.height,
+      );
+
+      for (const { enemy, bounds } of collisionSystem.enemyBounds) {
+        context.strokeStyle = collisionSystem.collidingEnemies.has(enemy)
+          ? "#ff5d70"
+          : "#ffd166";
+        context.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
+      }
+      context.restore();
     }
 
     /** Draw layered sky, distant scenery, platforms, and foreground details. */
@@ -448,6 +475,48 @@
     context.restore();
   }
 
+  function getAABB(entity) {
+    return {
+      x: entity.x + entity.hitbox.offsetX,
+      y: entity.y + entity.hitbox.offsetY,
+      width: entity.hitbox.width,
+      height: entity.hitbox.height,
+    };
+  }
+
+  function intersectsAABB(first, second) {
+    return (
+      first.x < second.x + second.width &&
+      first.x + first.width > second.x &&
+      first.y < second.y + second.height &&
+      first.y + first.height > second.y
+    );
+  }
+
+  class CollisionSystem {
+    constructor() {
+      this.playerBounds = null;
+      this.enemyBounds = [];
+      this.collidingEnemies = new Set();
+    }
+
+    /** Calculate each hitbox once and cache all player/enemy collisions. */
+    update(player, enemies) {
+      this.playerBounds = getAABB(player);
+      this.enemyBounds = enemies.map((enemy) => ({
+        enemy,
+        bounds: getAABB(enemy),
+      }));
+      this.collidingEnemies = new Set();
+
+      for (const { enemy, bounds } of this.enemyBounds) {
+        if (intersectsAABB(this.playerBounds, bounds)) {
+          this.collidingEnemies.add(enemy);
+        }
+      }
+    }
+  }
+
   class Enemy {
     constructor(x, y, type, options = {}) {
       const designs = {
@@ -457,6 +526,7 @@
           speed: 42,
           health: 2,
           detectionDistance: 400,
+          hitbox: { offsetX: 5, offsetY: 7, width: 38, height: 31 },
         },
         wisp: {
           width: 44,
@@ -464,6 +534,7 @@
           speed: 68,
           health: 1,
           detectionDistance: 320,
+          hitbox: { offsetX: 8, offsetY: 5, width: 28, height: 44 },
         },
         beetle: {
           width: 50,
@@ -471,6 +542,7 @@
           speed: 34,
           health: 3,
           detectionDistance: 280,
+          hitbox: { offsetX: 6, offsetY: 8, width: 38, height: 27 },
         },
       };
       const design = designs[type];
@@ -487,6 +559,7 @@
         options.detectionDistance === undefined
           ? design.detectionDistance
           : options.detectionDistance;
+      this.hitbox = { ...design.hitbox };
       this.state = "idle";
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
@@ -731,6 +804,7 @@
       this.speed = 220;
       this.direction = "down";
       this.movementDirection = "idle";
+      this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
       this.animationManager = new AnimationManager(createPlayerAnimations());
@@ -902,6 +976,9 @@
       this.input = new InputHandler();
       this.renderer = new Renderer(canvas);
       this.player = new Player(150, 408);
+      this.collisionSystem = new CollisionSystem();
+      this.debugMode =
+        new URLSearchParams(window.location.search).get("debug") === "1";
       this.enemies = [
         new Enemy(500, 362, "slime"),
         new Enemy(825, 421, "wisp"),
@@ -928,7 +1005,12 @@
       this.previousFrameTime = timestamp;
 
       this.update(deltaSeconds);
-      this.renderer.render(this.player, this.enemies);
+      this.renderer.render(
+        this.player,
+        this.enemies,
+        this.collisionSystem,
+        this.debugMode,
+      );
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
@@ -946,6 +1028,7 @@
       for (const enemy of this.enemies) {
         enemy.update(this.player, deltaSeconds);
       }
+      this.collisionSystem.update(this.player, this.enemies);
     }
   }
 
