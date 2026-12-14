@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const LOGICAL_WIDTH = 1280;
+  const LOGICAL_HEIGHT = 720;
   const BACKGROUND_COLOR = "#111827";
   const MAX_DELTA_SECONDS = 0.1;
 
@@ -36,8 +38,8 @@
     constructor(canvas) {
       this.canvas = canvas;
       this.context = canvas.getContext("2d");
-      this.width = 0;
-      this.height = 0;
+      this.width = LOGICAL_WIDTH;
+      this.height = LOGICAL_HEIGHT;
 
       if (!this.context) {
         throw new Error("Unable to initialize the 2D canvas context.");
@@ -46,7 +48,7 @@
       this.resize = this.resize.bind(this);
     }
 
-    /** Resize the backing canvas for the viewport and current display density. */
+    /** Match the backing resolution to the displayed size without changing logical coordinates. */
     initialize() {
       window.addEventListener("resize", this.resize);
       this.resize();
@@ -56,11 +58,20 @@
       const pixelRatio = window.devicePixelRatio || 1;
       const bounds = this.canvas.getBoundingClientRect();
 
-      this.width = bounds.width;
-      this.height = bounds.height;
-      this.canvas.width = Math.round(this.width * pixelRatio);
-      this.canvas.height = Math.round(this.height * pixelRatio);
-      this.context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      if (bounds.width === 0 || bounds.height === 0) {
+        return;
+      }
+
+      this.canvas.width = Math.round(bounds.width * pixelRatio);
+      this.canvas.height = Math.round(bounds.height * pixelRatio);
+      this.context.setTransform(
+        this.canvas.width / LOGICAL_WIDTH,
+        0,
+        0,
+        this.canvas.height / LOGICAL_HEIGHT,
+        0,
+        0,
+      );
     }
 
     /** Clear and paint the screen; game objects can be drawn here later. */
