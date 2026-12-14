@@ -87,6 +87,60 @@
       type: "triangle",
     },
   });
+  const PARTICLE_SYSTEM_CONFIG = Object.freeze({
+    maxParticles: 360,
+    effects: Object.freeze({
+      collision: Object.freeze({
+        count: 10,
+        minSpeed: 55,
+        maxSpeed: 145,
+        minLifetime: 0.22,
+        maxLifetime: 0.46,
+        minSize: 1.8,
+        maxSize: 3.8,
+        gravity: 90,
+        color: "#ff9d78",
+      }),
+      collectible: Object.freeze({
+        count: 12,
+        minSpeed: 50,
+        maxSpeed: 155,
+        minLifetime: 0.32,
+        maxLifetime: 0.62,
+        minSize: 1.5,
+        maxSize: 3.4,
+        gravity: 24,
+        color: "#ffe08a",
+      }),
+      enemyDefeat: Object.freeze({
+        count: 22,
+        minSpeed: 85,
+        maxSpeed: 220,
+        minLifetime: 0.45,
+        maxLifetime: 0.88,
+        minSize: 2,
+        maxSize: 4.8,
+        gravity: 100,
+        color: "#a9eb87",
+      }),
+      powerUp: Object.freeze({
+        count: 18,
+        minSpeed: 70,
+        maxSpeed: 185,
+        minLifetime: 0.42,
+        maxLifetime: 0.8,
+        minSize: 1.8,
+        maxSize: 4.2,
+        gravity: -18,
+        color: "#a99aff",
+      }),
+    }),
+  });
+  const ENEMY_PARTICLE_COLORS = Object.freeze({
+    slime: "#a9eb87",
+    wisp: "#83e5eb",
+    beetle: "#f0bf74",
+  });
 
   class SoundManager {
     constructor() {
@@ -881,6 +935,7 @@
       scorePopups,
       collectionEffects,
       powerUpFeedback,
+      particles,
     ) {
       this.renderBackground();
       for (const enemy of enemies) {
@@ -900,6 +955,7 @@
       scorePopups.render(this.context);
       collectionEffects.render(this.context);
       powerUpFeedback.render(this.context);
+      particles.render(this.context);
     }
 
     renderCollisionDebug(collisionSystem) {
@@ -1631,6 +1687,132 @@
     }
   }
 
+  class Particle {
+    constructor(x, y, options) {
+      this.x = x;
+      this.y = y;
+      this.velocityX = options.velocityX;
+      this.velocityY = options.velocityY;
+      this.gravity = options.gravity;
+      this.lifetimeSeconds = options.lifetimeSeconds;
+      this.elapsedSeconds = 0;
+      this.size = options.size;
+      this.opacity = options.opacity;
+      this.color = options.color;
+    }
+
+    update(deltaSeconds) {
+      this.x += this.velocityX * deltaSeconds;
+      this.y += this.velocityY * deltaSeconds;
+      this.velocityY += this.gravity * deltaSeconds;
+      this.elapsedSeconds += deltaSeconds;
+    }
+
+    render(context) {
+      const progress = Math.min(
+        1,
+        this.elapsedSeconds / this.lifetimeSeconds,
+      );
+      const opacity = this.opacity * (1 - progress);
+      const size = this.size * (1 - progress * 0.7);
+      if (opacity <= 0 || size <= 0) {
+        return;
+      }
+
+      context.globalAlpha = opacity;
+      context.fillStyle = this.color;
+      context.beginPath();
+      context.arc(this.x, this.y, size, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  class ParticleSystem {
+    constructor({ maxParticles = PARTICLE_SYSTEM_CONFIG.maxParticles } = {}) {
+      if (!Number.isInteger(maxParticles) || maxParticles < 1) {
+        throw new RangeError("Particle limit must be a positive integer.");
+      }
+
+      this.maxParticles = maxParticles;
+      this.particles = [];
+    }
+
+    spawn(type, x, y, options = {}) {
+      const effect = PARTICLE_SYSTEM_CONFIG.effects[type];
+      if (!effect) {
+        throw new Error(`Unknown particle effect: "${type}".`);
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new RangeError("Particle positions must be finite numbers.");
+      }
+
+      const count = options.count === undefined ? effect.count : options.count;
+      if (!Number.isInteger(count) || count < 0) {
+        throw new RangeError("Particle count must be a non-negative integer.");
+      }
+      const opacity = options.opacity === undefined ? 0.92 : options.opacity;
+      if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+        throw new RangeError("Particle opacity must be between 0 and 1.");
+      }
+
+      const spawnCount = Math.min(count, this.maxParticles);
+      const overflow = this.particles.length + spawnCount - this.maxParticles;
+      if (overflow > 0) {
+        this.particles.splice(0, overflow);
+      }
+
+      for (let index = 0; index < spawnCount; index += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed =
+          effect.minSpeed +
+          Math.random() * (effect.maxSpeed - effect.minSpeed);
+        const lifetimeSeconds =
+          effect.minLifetime +
+          Math.random() * (effect.maxLifetime - effect.minLifetime);
+        const size =
+          effect.minSize + Math.random() * (effect.maxSize - effect.minSize);
+        this.particles.push(
+          new Particle(x, y, {
+            velocityX: Math.cos(angle) * speed,
+            velocityY: Math.sin(angle) * speed,
+            gravity: effect.gravity,
+            lifetimeSeconds,
+            size,
+            opacity,
+            color: options.color || effect.color,
+          }),
+        );
+      }
+
+      return spawnCount;
+    }
+
+    update(deltaSeconds) {
+      for (const particle of this.particles) {
+        particle.update(deltaSeconds);
+      }
+      this.particles = this.particles.filter(
+        (particle) => particle.elapsedSeconds < particle.lifetimeSeconds,
+      );
+    }
+
+    render(context) {
+      if (this.particles.length === 0) {
+        return;
+      }
+
+      context.save();
+      for (const particle of this.particles) {
+        particle.render(context);
+      }
+      context.restore();
+    }
+
+    clear() {
+      this.particles = [];
+    }
+  }
+
   class PowerUp {
     constructor(x, y, type) {
       const config = POWER_UP_CONFIG[type];
@@ -1837,7 +2019,7 @@
 
       const playerBounds = getAABB(player);
       const remainingItems = [];
-      let activatedCount = 0;
+      const activatedItems = [];
       for (const powerUp of this.activeItems) {
         powerUp.update(deltaSeconds);
         const overlap = getAABBIntersection(playerBounds, getAABB(powerUp));
@@ -1855,11 +2037,11 @@
         powerUp.collected = true;
         this.collectedItems.add(powerUp);
         if (this.activate(powerUp, player, collectionEffects, feedback)) {
-          activatedCount += 1;
+          activatedItems.push(powerUp);
         }
       }
       this.activeItems = remainingItems;
-      return activatedCount;
+      return activatedItems;
     }
 
     activate(powerUp, player, collectionEffects, feedback) {
@@ -1944,7 +2126,7 @@
       this.elapsedSeconds += deltaSeconds;
       const playerBounds = getAABB(player);
       const remainingItems = [];
-      let collectedCount = 0;
+      const collectedItems = [];
 
       for (const collectible of this.activeItems) {
         collectible.update(deltaSeconds);
@@ -1965,7 +2147,7 @@
 
         collectible.collected = true;
         this.collectedItems.add(collectible);
-        collectedCount += 1;
+        collectedItems.push(collectible);
         const points = scoreSystem.awardCollectible(collectible);
         if (points > 0) {
           scorePopups.spawn(
@@ -1983,7 +2165,7 @@
       }
 
       this.activeItems = remainingItems;
-      return collectedCount;
+      return collectedItems;
     }
 
     recordEvent(collectible, points) {
@@ -2578,6 +2760,7 @@
       this.scoreSystem = new ScoreSystem();
       this.scorePopups = new ScorePopupManager();
       this.collectionEffects = new CollectionEffectManager();
+      this.particleSystem = new ParticleSystem();
       this.powerUpFeedback = new PowerUpFeedbackManager();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
@@ -2682,6 +2865,7 @@
         this.scorePopups,
         this.collectionEffects,
         this.powerUpFeedback,
+        this.particleSystem,
       );
       this.hud.update(
         this.gameState,
@@ -2693,8 +2877,9 @@
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
-    /** Read movement keys and advance the player using the frame delta. */
+    /** Advance particle visuals, then advance gameplay while the game is active. */
     update(deltaSeconds) {
+      this.particleSystem.update(deltaSeconds);
       if (this.gameState.state !== GAME_STATES.PLAYING) {
         return;
       }
@@ -2723,30 +2908,55 @@
         this.collectionEffects,
         this.powerUpFeedback,
       );
-      if (activatedPowerUps > 0) {
+      if (activatedPowerUps.length > 0) {
         this.soundManager.play("powerUp");
+      }
+      for (const powerUp of activatedPowerUps) {
+        this.particleSystem.spawn(
+          "powerUp",
+          powerUp.x + powerUp.width / 2,
+          powerUp.y + powerUp.height / 2,
+          { color: powerUp.color },
+        );
       }
       for (const enemy of this.enemies) {
         enemy.update(this.player, deltaSeconds);
       }
-      const collectedCount = this.collectibleSystem.update(
+      const collectedItems = this.collectibleSystem.update(
         this.player,
         deltaSeconds,
         this.scoreSystem,
         this.scorePopups,
         this.collectionEffects,
       );
-      if (collectedCount > 0) {
+      if (collectedItems.length > 0) {
         this.soundManager.play("collectible");
       }
+      for (const collectible of collectedItems) {
+        this.particleSystem.spawn(
+          "collectible",
+          collectible.x + collectible.width / 2,
+          collectible.y + collectible.height / 2,
+          { color: collectible.color },
+        );
+      }
       this.collisionSystem.update(this.player, this.enemies);
-      const damageApplied = this.collisionResponse.update(
+      const collisionOccurred = this.collisionResponse.update(
         this.player,
         this.collisionSystem,
         deltaSeconds,
       );
-      if (damageApplied) {
+      if (collisionOccurred) {
         this.soundManager.play("collision");
+        const contact = this.collisionSystem.contacts[0];
+        if (contact) {
+          this.particleSystem.spawn(
+            "collision",
+            this.player.x + this.player.width / 2,
+            this.player.y + this.player.height / 2,
+            { color: ENEMY_PARTICLE_COLORS[contact.enemy.type] },
+          );
+        }
       }
       this.gameState.update(deltaSeconds, this.player);
     }
@@ -2775,6 +2985,12 @@
       this.enemies = this.enemies.filter((activeEnemy) => activeEnemy !== enemy);
       if (points > 0) {
         this.soundManager.play("enemyDefeat");
+        this.particleSystem.spawn(
+          "enemyDefeat",
+          enemy.x + enemy.width / 2,
+          enemy.y + enemy.height / 2,
+          { color: ENEMY_PARTICLE_COLORS[enemy.type] },
+        );
         this.scorePopups.spawn(
           enemy.x + enemy.width / 2,
           enemy.y,
@@ -2832,6 +3048,7 @@
       this.collisionResponse = new CollisionResponseSystem();
       this.scorePopups.clear();
       this.collectionEffects.clear();
+      this.particleSystem.clear();
       this.powerUpFeedback.clear();
       this.scoreSystem.resetCurrentScore();
       this.gameState.reset();
