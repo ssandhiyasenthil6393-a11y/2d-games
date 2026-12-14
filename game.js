@@ -33,6 +33,10 @@
     PAUSED: "PAUSED",
     GAME_OVER: "GAME_OVER",
   });
+  const GAME_END_REASONS = Object.freeze({
+    TIME_UP: "TIME_UP",
+    PLAYER_DEFEATED: "PLAYER_DEFEATED",
+  });
   const SCROLL_KEYS = new Set([
     "ArrowUp",
     "ArrowDown",
@@ -75,11 +79,16 @@
   }
 
   class GameStateManager {
-    constructor(durationSeconds) {
+    constructor(durationSeconds = GAME_DURATION_SECONDS) {
+      if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+        throw new RangeError("Game duration must be a positive finite number.");
+      }
+
       this.state = GAME_STATES.PLAYING;
       this.durationSeconds = durationSeconds;
       this.elapsedSeconds = 0;
       this.remainingSeconds = durationSeconds;
+      this.endReason = null;
       this.listeners = new Set();
     }
 
@@ -128,6 +137,7 @@
     reset() {
       this.elapsedSeconds = 0;
       this.remainingSeconds = this.durationSeconds;
+      this.endReason = null;
       this.state = GAME_STATES.PLAYING;
       this.notify();
     }
@@ -137,15 +147,19 @@
         return;
       }
 
-      this.elapsedSeconds += deltaSeconds;
+      this.elapsedSeconds = Math.min(
+        this.durationSeconds,
+        this.elapsedSeconds + deltaSeconds,
+      );
       this.remainingSeconds = Math.max(
         0,
         this.durationSeconds - this.elapsedSeconds,
       );
-      if (
-        this.remainingSeconds === 0 ||
-        player.healthSystem.currentHealth === 0
-      ) {
+      if (this.remainingSeconds === 0) {
+        this.endReason = GAME_END_REASONS.TIME_UP;
+        this.setState(GAME_STATES.GAME_OVER);
+      } else if (player.healthSystem.currentHealth === 0) {
+        this.endReason = GAME_END_REASONS.PLAYER_DEFEATED;
         this.setState(GAME_STATES.GAME_OVER);
       }
     }
@@ -326,7 +340,7 @@
         gameState.state === GAME_STATES.MENU ||
         gameState.state === GAME_STATES.GAME_OVER;
       this.overlay.hidden = isPlaying;
-      this.updateOverlay(gameState.state);
+      this.updateOverlay(gameState.state, gameState.endReason);
     }
 
     setText(element, value) {
@@ -375,7 +389,21 @@
       return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
     }
 
-    updateOverlay(state) {
+    updateOverlay(state, endReason) {
+      const gameOverCopy =
+        endReason === GAME_END_REASONS.TIME_UP
+          ? {
+              eyebrow: "TIME EXPIRED",
+              title: "Time's up",
+              message: "The expedition timer has run out. Ready to try again?",
+              action: "Play again",
+            }
+          : {
+              eyebrow: "EXPEDITION COMPLETE",
+              title: "Game over",
+              message: "Ready to head back out?",
+              action: "Play again",
+            };
       const overlayCopy = {
         [GAME_STATES.MENU]: {
           eyebrow: "READY WHEN YOU ARE",
@@ -389,12 +417,7 @@
           message: "Your expedition is standing by.",
           action: "Resume",
         },
-        [GAME_STATES.GAME_OVER]: {
-          eyebrow: "EXPEDITION COMPLETE",
-          title: "Game over",
-          message: "Ready to head back out?",
-          action: "Play again",
-        },
+        [GAME_STATES.GAME_OVER]: gameOverCopy,
       };
       const copy = overlayCopy[state];
       if (!copy) {
