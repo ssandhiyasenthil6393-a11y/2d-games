@@ -5,6 +5,7 @@
   const LOGICAL_HEIGHT = 720;
   const BACKGROUND_COLOR = "#111827";
   const MAX_DELTA_SECONDS = 0.1;
+  const PLAYER_MAX_HEALTH = 3;
   const GAME_DURATION_SECONDS = 180;
   const GAME_STATES = Object.freeze({
     MENU: "MENU",
@@ -131,7 +132,10 @@
         0,
         this.durationSeconds - this.elapsedSeconds,
       );
-      if (this.remainingSeconds === 0 || player.health === 0) {
+      if (
+        this.remainingSeconds === 0 ||
+        player.healthSystem.currentHealth === 0
+      ) {
         this.setState(GAME_STATES.GAME_OVER);
       }
     }
@@ -175,9 +179,15 @@
 
     /** Synchronize all HUD displays from the current game and entity data. */
     update(gameState, player, enemies) {
-      this.setText(this.health, `${player.health}/${player.maxHealth}`);
+      const healthSystem = player.healthSystem;
+      this.setText(
+        this.health,
+        `${healthSystem.currentHealth}/${healthSystem.maxHealth}`,
+      );
       const healthRatio =
-        player.maxHealth > 0 ? player.health / player.maxHealth : 0;
+        healthSystem.maxHealth > 0
+          ? healthSystem.currentHealth / healthSystem.maxHealth
+          : 0;
       const healthWidth = `${Math.min(1, Math.max(0, healthRatio)) * 100}%`;
       if (this.healthFill.style.width !== healthWidth) {
         this.healthFill.style.width = healthWidth;
@@ -210,7 +220,7 @@
     }
 
     getPlayerStatus(gameState, player) {
-      if (player.health === 0) {
+      if (player.healthSystem.currentHealth === 0) {
         return "DEFEATED";
       }
       if (gameState.state === GAME_STATES.PAUSED) {
@@ -222,7 +232,7 @@
       if (gameState.state === GAME_STATES.GAME_OVER) {
         return "COMPLETE";
       }
-      if (player.isInvulnerable) {
+      if (player.healthSystem.isInvulnerable) {
         return "INVULNERABLE";
       }
       return player.movementDirection === "idle" ? "IDLE" : "MOVING";
@@ -772,30 +782,14 @@
 
   class CollisionResponseSystem {
     constructor() {
-      this.damageCooldown = 0.75;
-      this.invulnerabilityDuration = 1.1;
-      this.damageCooldownRemaining = 0;
       this.activeContacts = new Set();
       this.events = [];
       this.elapsedSeconds = 0;
     }
 
-    /** Resolve cached contacts, apply gated damage, and track contact events. */
+    /** Resolve cached contacts and delegate damage to the player's health system. */
     update(player, collisionSystem, deltaSeconds) {
       this.elapsedSeconds += deltaSeconds;
-      this.damageCooldownRemaining = Math.max(
-        0,
-        this.damageCooldownRemaining - deltaSeconds,
-      );
-      player.invulnerabilityRemaining = Math.max(
-        0,
-        player.invulnerabilityRemaining - deltaSeconds,
-      );
-      player.hitFlashRemaining = Math.max(
-        0,
-        player.hitFlashRemaining - deltaSeconds,
-      );
-      player.isInvulnerable = player.invulnerabilityRemaining > 0;
 
       const currentContacts = new Set();
       for (const contact of collisionSystem.contacts) {
@@ -816,16 +810,9 @@
 
       if (
         collisionSystem.contacts.length > 0 &&
-        this.damageCooldownRemaining === 0 &&
-        !player.isInvulnerable &&
-        player.health > 0
+        player.healthSystem.applyDamage()
       ) {
         const enemy = collisionSystem.contacts[0].enemy;
-        player.health = Math.max(0, player.health - 1);
-        player.invulnerabilityRemaining = this.invulnerabilityDuration;
-        player.hitFlashRemaining = 0.22;
-        player.isInvulnerable = true;
-        this.damageCooldownRemaining = this.damageCooldown;
         this.recordEvent("player-hit", enemy);
       }
 
@@ -1121,19 +1108,81 @@
     return animations;
   }
 
+  class PlayerHealthSystem {
+    constructor(maxHealth = PLAYER_MAX_HEALTH) {
+      if (!Number.isInteger(maxHealth) || maxHealth <= 0) {
+        throw new RangeError("Maximum player health must be a positive integer.");
+      }
+
+      this.maxHealth = maxHealth;
+      this.currentHealth = maxHealth;
+      this.damageCooldownDuration = 0.75;
+      this.invulnerabilityDuration = 1.1;
+      this.hitFlashDuration = 0.22;
+      this.damageCooldownRemaining = 0;
+      this.invulnerabilityRemaining = 0;
+      this.hitFlashRemaining = 0;
+    }
+
+    get isInvulnerable() {
+      return this.invulnerabilityRemaining > 0;
+    }
+
+    /** Advance cooldown and visual-feedback timers using elapsed game time. */
+    update(deltaSeconds) {
+      this.damageCooldownRemaining = Math.max(
+        0,
+        this.damageCooldownRemaining - deltaSeconds,
+      );
+      this.invulnerabilityRemaining = Math.max(
+        0,
+        this.invulnerabilityRemaining - deltaSeconds,
+      );
+      this.hitFlashRemaining = Math.max(
+        0,
+        this.hitFlashRemaining - deltaSeconds,
+      );
+    }
+
+    /** Apply damage only when cooldown and invulnerability allow a new hit. */
+    applyDamage(amount = 1) {
+      if (!Number.isInteger(amount) || amount <= 0) {
+        throw new RangeError("Damage must be a positive integer.");
+      }
+      if (
+        this.currentHealth === 0 ||
+        this.damageCooldownRemaining > 0 ||
+        this.isInvulnerable
+      ) {
+        return false;
+      }
+
+      this.currentHealth = Math.max(0, this.currentHealth - amount);
+      this.damageCooldownRemaining = this.damageCooldownDuration;
+      this.invulnerabilityRemaining = this.invulnerabilityDuration;
+      this.hitFlashRemaining = this.hitFlashDuration;
+      return true;
+    }
+
+    reset() {
+      this.currentHealth = this.maxHealth;
+      this.damageCooldownRemaining = 0;
+      this.invulnerabilityRemaining = 0;
+      this.hitFlashRemaining = 0;
+    }
+  }
+
   class Player {
-    constructor(x, y) {
+    constructor(x, y, options = {}) {
       this.width = 46;
       this.height = 66;
       this.speed = 220;
       this.direction = "down";
       this.movementDirection = "idle";
       this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
-      this.maxHealth = 3;
-      this.health = this.maxHealth;
-      this.invulnerabilityRemaining = 0;
-      this.isInvulnerable = false;
-      this.hitFlashRemaining = 0;
+      this.healthSystem = new PlayerHealthSystem(
+        options.maxHealth === undefined ? PLAYER_MAX_HEALTH : options.maxHealth,
+      );
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
       this.animationManager = new AnimationManager(createPlayerAnimations());
@@ -1199,11 +1248,12 @@
       const armSwing = pose.armSwing || 0;
 
       context.save();
-      if (this.isInvulnerable) {
-        const blinkOn = Math.floor(this.invulnerabilityRemaining * 14) % 2 === 0;
+      if (this.healthSystem.isInvulnerable) {
+        const blinkOn =
+          Math.floor(this.healthSystem.invulnerabilityRemaining * 14) % 2 === 0;
         context.globalAlpha = blinkOn ? 0.4 : 1;
       }
-      if (this.hitFlashRemaining > 0) {
+      if (this.healthSystem.hitFlashRemaining > 0) {
         context.shadowColor = "#ff5364";
         context.shadowBlur = 16;
       }
@@ -1304,7 +1354,7 @@
       context.fillStyle = "#fff0be";
       context.fillRect(17, 25, 13, 2);
 
-      if (this.hitFlashRemaining > 0) {
+      if (this.healthSystem.hitFlashRemaining > 0) {
         context.shadowBlur = 0;
         context.strokeStyle = "#ff5364";
         context.lineWidth = 2;
@@ -1321,7 +1371,7 @@
     constructor(canvas) {
       this.input = new InputHandler();
       this.renderer = new Renderer(canvas);
-      this.player = new Player(150, 408);
+      this.player = new Player(150, 408, { maxHealth: PLAYER_MAX_HEALTH });
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
       this.debugMode =
@@ -1381,6 +1431,7 @@
         return;
       }
 
+      this.player.healthSystem.update(deltaSeconds);
       const keys = this.input.keys;
       const horizontal =
         Number(keys.has("ArrowRight") || keys.has("KeyD")) -
@@ -1423,10 +1474,7 @@
     restart() {
       this.player.x = 150;
       this.player.y = 408;
-      this.player.health = this.player.maxHealth;
-      this.player.invulnerabilityRemaining = 0;
-      this.player.isInvulnerable = false;
-      this.player.hitFlashRemaining = 0;
+      this.player.healthSystem.reset();
       this.player.direction = "down";
       this.player.movementDirection = "idle";
       this.player.animationManager = new AnimationManager(
