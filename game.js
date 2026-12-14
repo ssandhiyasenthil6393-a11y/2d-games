@@ -445,15 +445,73 @@
     context.restore();
   }
 
+  class AnimationManager {
+    constructor(animations) {
+      this.animations = animations;
+      this.currentAnimationName = null;
+      this.frameIndex = 0;
+      this.elapsedSeconds = 0;
+    }
+
+    /** Advance an animation by elapsed time and return its current pose. */
+    update(animationName, deltaSeconds) {
+      const animation = this.animations[animationName];
+      if (!animation) {
+        throw new Error(`Unknown player animation: "${animationName}".`);
+      }
+
+      if (this.currentAnimationName !== animationName) {
+        this.currentAnimationName = animationName;
+        this.frameIndex = 0;
+        this.elapsedSeconds = 0;
+      }
+
+      this.elapsedSeconds += deltaSeconds;
+      while (this.elapsedSeconds >= animation.frameDuration) {
+        this.elapsedSeconds -= animation.frameDuration;
+        this.frameIndex = (this.frameIndex + 1) % animation.frames.length;
+      }
+
+      return animation.frames[this.frameIndex];
+    }
+  }
+
+  function createPlayerAnimations() {
+    const animations = {};
+    const directions = ["up", "down", "left", "right"];
+    const idleFrames = [{ bob: 0 }, { bob: -1 }];
+    const walkFrames = [
+      { bob: 0, legSwing: -3, armSwing: 3 },
+      { bob: -1, legSwing: -1, armSwing: 1 },
+      { bob: 0, legSwing: 3, armSwing: -3 },
+      { bob: -1, legSwing: 1, armSwing: -1 },
+    ];
+
+    for (const direction of directions) {
+      animations[`idle_${direction}`] = {
+        frames: idleFrames,
+        frameDuration: 0.55,
+      };
+      animations[`walk_${direction}`] = {
+        frames: walkFrames,
+        frameDuration: 0.12,
+      };
+    }
+
+    return animations;
+  }
+
   class Player {
     constructor(x, y) {
       this.width = 46;
       this.height = 66;
       this.speed = 220;
-      this.direction = "right";
+      this.direction = "down";
       this.movementDirection = "idle";
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
+      this.animationManager = new AnimationManager(createPlayerAnimations());
+      this.animationFrame = this.animationManager.update("idle_down", 0);
     }
 
     /** Move at a consistent speed, track direction, and clamp to the canvas. */
@@ -461,9 +519,12 @@
       const inputLength = Math.hypot(horizontal, vertical);
       if (inputLength === 0) {
         this.movementDirection = "idle";
+        this.updateAnimation(false, deltaSeconds);
         return;
       }
 
+      const previousX = this.x;
+      const previousY = this.y;
       const verticalDirection = vertical < 0 ? "up" : vertical > 0 ? "down" : "";
       const horizontalDirection =
         horizontal < 0 ? "left" : horizontal > 0 ? "right" : "";
@@ -481,15 +542,38 @@
         Math.min(this.y + vertical * distance, LOGICAL_HEIGHT - this.height),
       );
 
-      if (horizontal !== 0) {
+      if (Math.abs(horizontal) > Math.abs(vertical)) {
         this.direction = horizontal < 0 ? "left" : "right";
+      } else if (vertical !== 0) {
+        this.direction = vertical < 0 ? "up" : "down";
       }
+
+      this.updateAnimation(
+        this.x !== previousX || this.y !== previousY,
+        deltaSeconds,
+      );
+    }
+
+    updateAnimation(isMoving, deltaSeconds) {
+      const state = isMoving ? "walk" : "idle";
+      this.animationFrame = this.animationManager.update(
+        `${state}_${this.direction}`,
+        deltaSeconds,
+      );
     }
 
     /** Draw the explorer sprite using canvas shapes and the current facing. */
     render(context) {
+      const pose = this.animationFrame;
+      const renderY = Math.max(
+        0,
+        Math.min(this.y + pose.bob, LOGICAL_HEIGHT - this.height),
+      );
+      const legSwing = pose.legSwing || 0;
+      const armSwing = pose.armSwing || 0;
+
       context.save();
-      context.translate(this.x, this.y);
+      context.translate(this.x, renderY);
       if (this.direction === "left") {
         context.translate(this.width, 0);
         context.scale(-1, 1);
@@ -508,16 +592,16 @@
       context.fillRect(6, 32, 9, 3);
 
       context.fillStyle = "#493d3a";
-      context.fillRect(13, 48, 8, 12);
-      context.fillRect(26, 48, 8, 12);
+      context.fillRect(13 + legSwing, 48, 8, 12);
+      context.fillRect(26 - legSwing, 48, 8, 12);
       context.fillStyle = "#26333b";
       context.beginPath();
-      context.roundRect(10, 57, 14, 8, 3);
-      context.roundRect(24, 57, 14, 8, 3);
+      context.roundRect(10 + legSwing, 57, 14, 8, 3);
+      context.roundRect(24 - legSwing, 57, 14, 8, 3);
       context.fill();
       context.fillStyle = "#d9b479";
-      context.fillRect(13, 58, 8, 2);
-      context.fillRect(27, 58, 8, 2);
+      context.fillRect(13 + legSwing, 58, 8, 2);
+      context.fillRect(27 - legSwing, 58, 8, 2);
 
       context.fillStyle = "#c85e47";
       context.beginPath();
@@ -538,13 +622,13 @@
 
       context.fillStyle = "#d67350";
       context.beginPath();
-      context.roundRect(6, 28, 8, 17, 4);
-      context.roundRect(33, 28, 8, 17, 4);
+      context.roundRect(6 + armSwing, 28, 8, 17, 4);
+      context.roundRect(33 - armSwing, 28, 8, 17, 4);
       context.fill();
       context.fillStyle = "#f0c08d";
       context.beginPath();
-      context.arc(10, 45, 4, 0, Math.PI * 2);
-      context.arc(37, 45, 4, 0, Math.PI * 2);
+      context.arc(10 + armSwing, 45, 4, 0, Math.PI * 2);
+      context.arc(37 - armSwing, 45, 4, 0, Math.PI * 2);
       context.fill();
 
       context.fillStyle = "#e9b875";
@@ -559,14 +643,21 @@
       context.quadraticCurveTo(16, 3, 10, 14);
       context.closePath();
       context.fill();
-      context.fillStyle = "#f1c48f";
-      context.beginPath();
-      context.ellipse(26, 19, 10, 9, 0, 0, Math.PI * 2);
-      context.fill();
-      context.fillStyle = "#57423c";
-      context.beginPath();
-      context.arc(29, 18, 1.5, 0, Math.PI * 2);
-      context.fill();
+      if (this.direction === "up") {
+        context.fillStyle = "#a74f43";
+        context.beginPath();
+        context.ellipse(24, 17, 11, 10, 0, 0, Math.PI * 2);
+        context.fill();
+      } else {
+        context.fillStyle = "#f1c48f";
+        context.beginPath();
+        context.ellipse(26, 19, 10, 9, 0, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#57423c";
+        context.beginPath();
+        context.arc(29, 18, 1.5, 0, Math.PI * 2);
+        context.fill();
+      }
 
       context.fillStyle = "#efc678";
       context.beginPath();
