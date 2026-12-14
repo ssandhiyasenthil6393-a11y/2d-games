@@ -74,11 +74,362 @@
       );
     }
 
-    /** Clear and paint the screen; game objects can be drawn here later. */
+    /** Render the complete static environment behind future game objects. */
     render() {
-      this.context.fillStyle = BACKGROUND_COLOR;
-      this.context.fillRect(0, 0, this.width, this.height);
+      this.renderBackground();
     }
+
+    /** Draw layered sky, distant scenery, platforms, and foreground details. */
+    renderBackground() {
+      const context = this.context;
+      const sky = context.createLinearGradient(0, 0, 0, this.height);
+      sky.addColorStop(0, "#111a33");
+      sky.addColorStop(0.52, "#293a5a");
+      sky.addColorStop(1, "#71808a");
+      context.fillStyle = sky;
+      context.fillRect(0, 0, this.width, this.height);
+
+      drawStars(context);
+      drawAurora(context);
+      drawSun(context);
+      drawCloud(context, 180, 170, 0.9);
+      drawCloud(context, 670, 125, 0.68);
+      drawCloud(context, 1100, 215, 0.82);
+      drawMountainRange(context);
+      drawFarHills(context);
+      drawPineTree(context, 38, 544, 1.08, "#20364a");
+      drawPineTree(context, 163, 552, 0.8, "#20364a");
+      drawPineTree(context, 1095, 550, 0.88, "#20364a");
+      drawPineTree(context, 1235, 542, 1.12, "#20364a");
+      drawGround(context);
+
+      drawPlatform(context, 105, 474, 245, 34);
+      drawPlatform(context, 424, 402, 210, 32);
+      drawPlatform(context, 737, 475, 230, 34);
+      drawPlatform(context, 1018, 366, 170, 32);
+
+      drawPineTree(context, 55, 589, 0.68, "#172d32");
+      drawPineTree(context, 1220, 579, 0.76, "#172d32");
+      drawCrystal(context, 382, 573, 1);
+      drawCrystal(context, 943, 580, 0.78);
+      drawRock(context, 250, 592, 1.1);
+      drawRock(context, 1060, 579, 0.85);
+      drawGrass(context, 175, 588);
+      drawGrass(context, 335, 589);
+      drawGrass(context, 680, 590);
+      drawGrass(context, 870, 585);
+      drawGrass(context, 1134, 578);
+      drawFireflies(context);
+    }
+  }
+
+  function drawStars(context) {
+    const stars = [
+      [75, 74, 1.5], [170, 48, 1], [298, 104, 1.3], [390, 58, 1],
+      [514, 90, 1.6], [605, 45, 1], [744, 67, 1.3], [844, 113, 1],
+      [1160, 57, 1.5], [1210, 117, 1], [923, 42, 1], [48, 205, 1],
+      [528, 181, 1], [803, 205, 1.4], [1240, 263, 1],
+    ];
+
+    context.save();
+    context.fillStyle = "#d9ecf4";
+    for (const [x, y, radius] of stars) {
+      context.globalAlpha = 0.45 + ((x + y) % 4) * 0.12;
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
+  function drawAurora(context) {
+    const glow = context.createLinearGradient(130, 120, 1100, 340);
+    glow.addColorStop(0, "rgba(91, 220, 196, 0)");
+    glow.addColorStop(0.48, "rgba(91, 220, 196, 0.16)");
+    glow.addColorStop(1, "rgba(122, 173, 232, 0)");
+
+    context.save();
+    context.strokeStyle = glow;
+    context.lineWidth = 34;
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(70, 260);
+    context.bezierCurveTo(340, 90, 590, 322, 870, 174);
+    context.bezierCurveTo(1000, 110, 1115, 142, 1220, 104);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawSun(context) {
+    const halo = context.createRadialGradient(992, 215, 12, 992, 215, 158);
+    halo.addColorStop(0, "rgba(255, 207, 142, 0.35)");
+    halo.addColorStop(1, "rgba(255, 207, 142, 0)");
+    context.fillStyle = halo;
+    context.fillRect(820, 43, 344, 344);
+
+    const sun = context.createLinearGradient(0, 143, 0, 287);
+    sun.addColorStop(0, "#ffe8b6");
+    sun.addColorStop(1, "#f2a879");
+    context.fillStyle = sun;
+    context.beginPath();
+    context.arc(992, 215, 62, 0, Math.PI * 2);
+    context.fill();
+  }
+
+  function drawCloud(context, x, y, scale) {
+    context.save();
+    context.translate(x, y);
+    context.scale(scale, scale);
+    context.fillStyle = "rgba(201, 220, 226, 0.12)";
+    context.beginPath();
+    context.moveTo(-78, 8);
+    context.bezierCurveTo(-88, -10, -70, -26, -48, -22);
+    context.bezierCurveTo(-38, -54, 6, -55, 19, -25);
+    context.bezierCurveTo(48, -40, 73, -20, 72, 2);
+    context.bezierCurveTo(91, 4, 97, 23, 80, 31);
+    context.lineTo(-64, 31);
+    context.bezierCurveTo(-81, 29, -87, 18, -78, 8);
+    context.fill();
+    context.restore();
+  }
+
+  function drawMountainRange(context) {
+    context.fillStyle = "#30445e";
+    context.beginPath();
+    context.moveTo(0, 456);
+    context.lineTo(116, 345);
+    context.lineTo(204, 430);
+    context.lineTo(329, 309);
+    context.lineTo(454, 440);
+    context.lineTo(575, 351);
+    context.lineTo(706, 453);
+    context.lineTo(834, 327);
+    context.lineTo(967, 441);
+    context.lineTo(1084, 316);
+    context.lineTo(1200, 431);
+    context.lineTo(1280, 370);
+    context.lineTo(1280, 575);
+    context.lineTo(0, 575);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "rgba(198, 215, 219, 0.44)";
+    context.beginPath();
+    context.moveTo(116, 345);
+    context.lineTo(91, 369);
+    context.lineTo(116, 360);
+    context.lineTo(137, 374);
+    context.closePath();
+    context.moveTo(329, 309);
+    context.lineTo(297, 340);
+    context.lineTo(326, 328);
+    context.lineTo(351, 342);
+    context.closePath();
+    context.moveTo(834, 327);
+    context.lineTo(802, 359);
+    context.lineTo(833, 345);
+    context.lineTo(860, 364);
+    context.closePath();
+    context.moveTo(1084, 316);
+    context.lineTo(1053, 349);
+    context.lineTo(1081, 335);
+    context.lineTo(1110, 354);
+    context.closePath();
+    context.fill();
+
+    context.fillStyle = "#263d50";
+    context.beginPath();
+    context.moveTo(0, 487);
+    context.bezierCurveTo(195, 412, 310, 485, 470, 455);
+    context.bezierCurveTo(682, 416, 764, 477, 934, 442);
+    context.bezierCurveTo(1088, 411, 1172, 464, 1280, 431);
+    context.lineTo(1280, 594);
+    context.lineTo(0, 594);
+    context.closePath();
+    context.fill();
+  }
+
+  function drawFarHills(context) {
+    const hills = context.createLinearGradient(0, 438, 0, 620);
+    hills.addColorStop(0, "#355b60");
+    hills.addColorStop(1, "#24434d");
+    context.fillStyle = hills;
+    context.beginPath();
+    context.moveTo(0, 524);
+    context.bezierCurveTo(147, 465, 252, 486, 382, 527);
+    context.bezierCurveTo(514, 569, 650, 491, 781, 507);
+    context.bezierCurveTo(960, 529, 1068, 452, 1280, 500);
+    context.lineTo(1280, 620);
+    context.lineTo(0, 620);
+    context.closePath();
+    context.fill();
+  }
+
+  function drawPineTree(context, x, baseY, scale, color) {
+    context.save();
+    context.translate(x, baseY);
+    context.scale(scale, scale);
+    context.fillStyle = "#533e39";
+    context.fillRect(-4, -26, 8, 28);
+    context.fillStyle = color;
+
+    for (let tier = 0; tier < 3; tier += 1) {
+      const top = -94 + tier * 28;
+      const halfWidth = 31 - tier * 5;
+      context.beginPath();
+      context.moveTo(0, top);
+      context.lineTo(halfWidth, top + 44);
+      context.lineTo(-halfWidth, top + 44);
+      context.closePath();
+      context.fill();
+    }
+
+    context.restore();
+  }
+
+  function drawGround(context) {
+    const ground = context.createLinearGradient(0, 558, 0, 720);
+    ground.addColorStop(0, "#284b46");
+    ground.addColorStop(0.18, "#203d3c");
+    ground.addColorStop(1, "#14272f");
+    context.fillStyle = ground;
+    context.beginPath();
+    context.moveTo(0, 581);
+    context.bezierCurveTo(172, 568, 256, 590, 412, 578);
+    context.bezierCurveTo(571, 566, 715, 597, 860, 579);
+    context.bezierCurveTo(1032, 557, 1158, 574, 1280, 556);
+    context.lineTo(1280, 720);
+    context.lineTo(0, 720);
+    context.closePath();
+    context.fill();
+
+    context.strokeStyle = "#659078";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(0, 581);
+    context.bezierCurveTo(172, 568, 256, 590, 412, 578);
+    context.bezierCurveTo(571, 566, 715, 597, 860, 579);
+    context.bezierCurveTo(1032, 557, 1158, 574, 1280, 556);
+    context.stroke();
+  }
+
+  function drawPlatform(context, x, y, width, height) {
+    context.save();
+    context.shadowColor = "rgba(8, 16, 25, 0.4)";
+    context.shadowBlur = 12;
+    context.shadowOffsetY = 8;
+    context.fillStyle = "#1a3039";
+    context.fillRect(x, y + 8, width, height);
+    context.restore();
+
+    const face = context.createLinearGradient(x, y + 8, x, y + height);
+    face.addColorStop(0, "#426c69");
+    face.addColorStop(1, "#25434a");
+    context.fillStyle = face;
+    context.fillRect(x, y + 9, width, height - 9);
+
+    context.fillStyle = "#a5c6a0";
+    context.fillRect(x, y, width, 9);
+    context.fillStyle = "#d1d8a4";
+    context.fillRect(x + 8, y + 2, width - 16, 2);
+
+    context.fillStyle = "rgba(15, 30, 37, 0.42)";
+    for (let detailX = x + 17; detailX < x + width - 8; detailX += 32) {
+      context.fillRect(detailX, y + 16, 12, 3);
+    }
+    context.fillStyle = "#b5c58d";
+    context.fillRect(x + 12, y + height - 5, 4, 2);
+    context.fillRect(x + width - 16, y + height - 5, 4, 2);
+  }
+
+  function drawCrystal(context, x, baseY, scale) {
+    context.save();
+    context.translate(x, baseY);
+    context.scale(scale, scale);
+    const glow = context.createRadialGradient(0, -26, 2, 0, -26, 50);
+    glow.addColorStop(0, "rgba(110, 231, 210, 0.24)");
+    glow.addColorStop(1, "rgba(110, 231, 210, 0)");
+    context.fillStyle = glow;
+    context.fillRect(-52, -78, 104, 104);
+
+    context.fillStyle = "#5dd7c1";
+    context.beginPath();
+    context.moveTo(0, -62);
+    context.lineTo(16, -29);
+    context.lineTo(8, 0);
+    context.lineTo(-11, 0);
+    context.lineTo(-17, -34);
+    context.closePath();
+    context.fill();
+    context.fillStyle = "#b2ffe4";
+    context.beginPath();
+    context.moveTo(0, -62);
+    context.lineTo(2, -28);
+    context.lineTo(-11, 0);
+    context.lineTo(-17, -34);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  function drawRock(context, x, y, scale) {
+    context.save();
+    context.translate(x, y);
+    context.scale(scale, scale);
+    context.fillStyle = "#172d35";
+    context.beginPath();
+    context.moveTo(-29, 0);
+    context.lineTo(-22, -19);
+    context.lineTo(-7, -27);
+    context.lineTo(12, -22);
+    context.lineTo(27, -8);
+    context.lineTo(31, 0);
+    context.closePath();
+    context.fill();
+    context.strokeStyle = "rgba(135, 174, 151, 0.48)";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(-17, -12);
+    context.lineTo(-6, -20);
+    context.lineTo(4, -18);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawGrass(context, x, y) {
+    context.save();
+    context.strokeStyle = "#8aae79";
+    context.lineWidth = 3;
+    context.lineCap = "round";
+    for (let blade = -1; blade <= 1; blade += 1) {
+      context.beginPath();
+      context.moveTo(x + blade * 6, y);
+      context.quadraticCurveTo(
+        x + blade * 10,
+        y - 10 - Math.abs(blade) * 2,
+        x + blade * 15,
+        y - 18 + Math.abs(blade) * 5,
+      );
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  function drawFireflies(context) {
+    const fireflies = [
+      [201, 535], [276, 441], [378, 500], [651, 346],
+      [704, 525], [980, 420], [1145, 493], [1192, 332],
+    ];
+    context.save();
+    context.fillStyle = "#ffe5a0";
+    for (const [x, y] of fireflies) {
+      context.shadowColor = "#f4d988";
+      context.shadowBlur = 12;
+      context.beginPath();
+      context.arc(x, y, 2.2, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
   }
 
   class Game {
