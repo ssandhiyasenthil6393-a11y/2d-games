@@ -234,6 +234,8 @@
 
     resetCurrentScore() {
       this.currentScore = 0;
+      this.awardedEnemies.clear();
+      this.awardedCollectibles.clear();
       this.notify();
     }
 
@@ -281,6 +283,11 @@
       this.score = this.getElement("hud-score");
       this.sessionHighScore = this.getElement("hud-session-high");
       this.bestScore = this.getElement("hud-best-score");
+      this.finalScore = this.getElement("overlay-final-score");
+      this.overlaySessionHighScore = this.getElement(
+        "overlay-session-high-score",
+      );
+      this.overlayScoreSummary = this.getElement("overlay-score-summary");
       this.time = this.getElement("hud-time");
       this.enemies = this.getElement("hud-enemies");
       this.playerStatus = this.getElement("hud-player-status");
@@ -332,6 +339,11 @@
         scoreSystem.sessionHighScore.toLocaleString(),
       );
       this.setText(this.bestScore, scoreSystem.bestScore.toLocaleString());
+      this.setText(this.finalScore, scoreSystem.currentScore.toLocaleString());
+      this.setText(
+        this.overlaySessionHighScore,
+        scoreSystem.sessionHighScore.toLocaleString(),
+      );
       this.setText(this.time, this.formatTime(gameState.remainingSeconds));
       this.setText(this.enemies, String(enemies.length));
       this.setText(
@@ -407,13 +419,13 @@
         endReason === GAME_END_REASONS.TIME_UP
           ? {
               eyebrow: "TIME EXPIRED",
-              title: "Time's up",
-              message: "The expedition timer has run out. Ready to try again?",
+              title: "Game over",
+              message: "Time ran out. Ready to start another expedition?",
             }
           : {
               eyebrow: "EXPEDITION COMPLETE",
               title: "Game over",
-              message: "Ready to head back out?",
+              message: "Your expedition has ended. Ready to head back out?",
             };
       const overlayCopy = {
         [GAME_STATES.MENU]: {
@@ -441,6 +453,7 @@
       this.overlayRestart.hidden =
         state !== GAME_STATES.PAUSED &&
         state !== GAME_STATES.GAME_OVER;
+      this.overlayScoreSummary.hidden = state !== GAME_STATES.GAME_OVER;
     }
   }
 
@@ -2448,6 +2461,7 @@
     }
 
     restart() {
+      this.input.clear();
       this.player.x = 150;
       this.player.y = 408;
       this.player.speedMultiplier = 1;

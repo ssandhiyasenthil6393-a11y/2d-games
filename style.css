@@ -266,6 +266,40 @@ body {
   display: none;
 }
 
+.overlay-score-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: -4px 0 18px;
+}
+
+.overlay-score-summary[hidden] {
+  display: none;
+}
+
+.overlay-score-summary > div {
+  padding: 10px;
+  border: 1px solid rgb(187 218 212 / 18%);
+  border-radius: 8px;
+  background: rgb(9 18 29 / 55%);
+}
+
+.overlay-score-summary span {
+  display: block;
+  margin-bottom: 5px;
+  color: #9eb8b6;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.overlay-score-summary strong {
+  color: #f3f6e8;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
 .overlay-button {
   min-width: 145px;
   padding: 10px 16px;
