@@ -484,13 +484,15 @@
     };
   }
 
-  function intersectsAABB(first, second) {
-    return (
-      first.x < second.x + second.width &&
-      first.x + first.width > second.x &&
-      first.y < second.y + second.height &&
-      first.y + first.height > second.y
-    );
+  function getAABBIntersection(first, second) {
+    const overlapX =
+      Math.min(first.x + first.width, second.x + second.width) -
+      Math.max(first.x, second.x);
+    const overlapY =
+      Math.min(first.y + first.height, second.y + second.height) -
+      Math.max(first.y, second.y);
+
+    return overlapX > 0 && overlapY > 0 ? { overlapX, overlapY } : null;
   }
 
   class CollisionSystem {
@@ -498,6 +500,7 @@
       this.playerBounds = null;
       this.enemyBounds = [];
       this.collidingEnemies = new Set();
+      this.contacts = [];
     }
 
     /** Calculate each hitbox once and cache all player/enemy collisions. */
@@ -508,11 +511,110 @@
         bounds: getAABB(enemy),
       }));
       this.collidingEnemies = new Set();
+      this.contacts = [];
 
       for (const { enemy, bounds } of this.enemyBounds) {
-        if (intersectsAABB(this.playerBounds, bounds)) {
-          this.collidingEnemies.add(enemy);
+        const intersection = getAABBIntersection(this.playerBounds, bounds);
+        if (!intersection) {
+          continue;
         }
+
+        const spriteOverlapX =
+          Math.min(player.x + player.width, enemy.x + enemy.width) -
+          Math.max(player.x, enemy.x);
+        const spriteOverlapY =
+          Math.min(player.y + player.height, enemy.y + enemy.height) -
+          Math.max(player.y, enemy.y);
+        const resolveOnX = spriteOverlapX <= spriteOverlapY;
+        const playerCenterX = player.x + player.width / 2;
+        const playerCenterY = player.y + player.height / 2;
+        const enemyCenterX = enemy.x + enemy.width / 2;
+        const enemyCenterY = enemy.y + enemy.height / 2;
+        const direction = resolveOnX
+          ? playerCenterX < enemyCenterX
+            ? -1
+            : 1
+          : playerCenterY < enemyCenterY
+            ? -1
+            : 1;
+
+        this.collidingEnemies.add(enemy);
+        this.contacts.push({
+          enemy,
+          separationX: resolveOnX ? direction * (spriteOverlapX + 0.5) : 0,
+          separationY: resolveOnX ? 0 : direction * (spriteOverlapY + 0.5),
+        });
+      }
+    }
+  }
+
+  class CollisionResponseSystem {
+    constructor() {
+      this.damageCooldown = 0.75;
+      this.invulnerabilityDuration = 1.1;
+      this.damageCooldownRemaining = 0;
+      this.activeContacts = new Set();
+      this.events = [];
+      this.elapsedSeconds = 0;
+    }
+
+    /** Resolve cached contacts, apply gated damage, and track contact events. */
+    update(player, collisionSystem, deltaSeconds) {
+      this.elapsedSeconds += deltaSeconds;
+      this.damageCooldownRemaining = Math.max(
+        0,
+        this.damageCooldownRemaining - deltaSeconds,
+      );
+      player.invulnerabilityRemaining = Math.max(
+        0,
+        player.invulnerabilityRemaining - deltaSeconds,
+      );
+      player.hitFlashRemaining = Math.max(
+        0,
+        player.hitFlashRemaining - deltaSeconds,
+      );
+      player.isInvulnerable = player.invulnerabilityRemaining > 0;
+
+      const currentContacts = new Set();
+      for (const contact of collisionSystem.contacts) {
+        currentContacts.add(contact.enemy);
+        if (!this.activeContacts.has(contact.enemy)) {
+          this.recordEvent("contact", contact.enemy);
+        }
+
+        player.x = Math.max(
+          0,
+          Math.min(player.x + contact.separationX, LOGICAL_WIDTH - player.width),
+        );
+        player.y = Math.max(
+          0,
+          Math.min(player.y + contact.separationY, LOGICAL_HEIGHT - player.height),
+        );
+      }
+
+      if (
+        collisionSystem.contacts.length > 0 &&
+        this.damageCooldownRemaining === 0 &&
+        !player.isInvulnerable &&
+        player.health > 0
+      ) {
+        const enemy = collisionSystem.contacts[0].enemy;
+        player.health = Math.max(0, player.health - 1);
+        player.invulnerabilityRemaining = this.invulnerabilityDuration;
+        player.hitFlashRemaining = 0.22;
+        player.isInvulnerable = true;
+        this.damageCooldownRemaining = this.damageCooldown;
+        this.recordEvent("player-hit", enemy);
+      }
+
+      this.activeContacts = currentContacts;
+      collisionSystem.playerBounds = getAABB(player);
+    }
+
+    recordEvent(type, enemy) {
+      this.events.push({ type, enemy, time: this.elapsedSeconds });
+      if (this.events.length > 100) {
+        this.events.shift();
       }
     }
   }
@@ -805,6 +907,10 @@
       this.direction = "down";
       this.movementDirection = "idle";
       this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
+      this.health = 3;
+      this.invulnerabilityRemaining = 0;
+      this.isInvulnerable = false;
+      this.hitFlashRemaining = 0;
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
       this.animationManager = new AnimationManager(createPlayerAnimations());
@@ -870,6 +976,14 @@
       const armSwing = pose.armSwing || 0;
 
       context.save();
+      if (this.isInvulnerable) {
+        const blinkOn = Math.floor(this.invulnerabilityRemaining * 14) % 2 === 0;
+        context.globalAlpha = blinkOn ? 0.4 : 1;
+      }
+      if (this.hitFlashRemaining > 0) {
+        context.shadowColor = "#ff5364";
+        context.shadowBlur = 16;
+      }
       context.translate(this.x, renderY);
       if (this.direction === "left") {
         context.translate(this.width, 0);
@@ -967,6 +1081,15 @@
       context.fillStyle = "#fff0be";
       context.fillRect(17, 25, 13, 2);
 
+      if (this.hitFlashRemaining > 0) {
+        context.shadowBlur = 0;
+        context.strokeStyle = "#ff5364";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.roundRect(2, 2, this.width - 4, this.height - 4, 10);
+        context.stroke();
+      }
+
       context.restore();
     }
   }
@@ -977,6 +1100,7 @@
       this.renderer = new Renderer(canvas);
       this.player = new Player(150, 408);
       this.collisionSystem = new CollisionSystem();
+      this.collisionResponse = new CollisionResponseSystem();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
       this.enemies = [
@@ -1029,6 +1153,11 @@
         enemy.update(this.player, deltaSeconds);
       }
       this.collisionSystem.update(this.player, this.enemies);
+      this.collisionResponse.update(
+        this.player,
+        this.collisionSystem,
+        deltaSeconds,
+      );
     }
   }
 
