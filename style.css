@@ -2,6 +2,15 @@
   box-sizing: border-box;
 }
 
+:root {
+  color-scheme: dark;
+  --ui-ink: #f3f7ef;
+  --ui-muted: #b7c9c4;
+  --ui-border: rgb(187 218 212 / 24%);
+  --ui-panel: rgb(9 18 29 / 88%);
+  --ui-accent: #a7e4c6;
+}
+
 html,
 body {
   width: 100%;
@@ -11,7 +20,9 @@ body {
 
 body {
   overflow: hidden;
-  background: #080d17;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgb(33 55 68 / 48%), transparent 58%),
+    #080d17;
 }
 
 .game-shell {
@@ -20,21 +31,21 @@ body {
   height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: clamp(8px, 1.5vw, 20px);
 }
 
 .game-frame {
   position: relative;
   width: min(100%, 1280px, calc((100vh - 32px) * 16 / 9));
   width: min(100%, 1280px, calc((100dvh - 32px) * 16 / 9));
-  padding: clamp(5px, 1vw, 12px);
+  padding: clamp(5px, 0.9vw, 12px);
   overflow: hidden;
   border: 1px solid #293449;
-  border-radius: 14px;
-  background: linear-gradient(145deg, #182338, #101827);
+  border-radius: clamp(10px, 1.25vw, 18px);
+  background: linear-gradient(145deg, #1a293c, #101827 62%);
   box-shadow:
-    0 24px 80px rgb(0 0 0 / 45%),
-    0 0 0 1px rgb(255 255 255 / 3%);
+    0 26px 84px rgb(0 0 0 / 52%),
+    0 0 0 1px rgb(255 255 255 / 4%);
 }
 
 #game-canvas {
@@ -42,90 +53,90 @@ body {
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 9;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #111827;
 }
 
 .game-hud {
   position: absolute;
   z-index: 2;
-  top: clamp(12px, 2vw, 26px);
-  right: clamp(12px, 2vw, 26px);
-  left: clamp(12px, 2vw, 26px);
+  top: clamp(14px, 1.9vw, 28px);
+  right: clamp(14px, 1.9vw, 28px);
+  left: clamp(14px, 1.9vw, 28px);
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   pointer-events: none;
   font-family: Inter, "Segoe UI", sans-serif;
-  color: #eef5f1;
+  color: var(--ui-ink);
 }
 
 .hud-metrics,
 .hud-controls {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: 9px;
 }
 
 .hud-card {
-  min-width: 90px;
-  padding: 9px 12px;
-  border: 1px solid rgb(187 218 212 / 18%);
-  border-radius: 9px;
-  background: rgb(9 18 29 / 78%);
-  box-shadow: 0 5px 18px rgb(0 0 0 / 18%);
-  backdrop-filter: blur(8px);
+  min-width: 96px;
+  padding: 10px 13px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-panel);
+  box-shadow: 0 7px 20px rgb(0 0 0 / 24%);
+  backdrop-filter: blur(10px);
 }
 
 .health-card {
-  min-width: 150px;
+  min-width: 158px;
 }
 
 .score-card {
-  min-width: 130px;
+  min-width: 142px;
 }
 
 .player-card {
-  min-width: 128px;
+  min-width: 148px;
 }
 
 .powerup-status {
   display: block;
-  min-height: 10px;
-  margin-top: 5px;
-  color: #d7caff;
-  font-size: 8px;
+  min-height: 11px;
+  margin-top: 6px;
+  color: #e0d8ff;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1.2;
+  letter-spacing: 0.035em;
+  line-height: 1.3;
   white-space: normal;
 }
 
 .score-records {
   display: flex;
-  gap: 10px;
-  margin-top: 5px;
-  color: #9eb8b6;
-  font-size: 9px;
+  gap: 12px;
+  margin-top: 6px;
+  color: #b4c8c3;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .score-records strong {
   margin-left: 2px;
-  color: #d3e2d4;
+  color: #e0eee0;
   font-weight: 700;
 }
 
 .hud-label,
 .overlay-eyebrow {
   display: block;
-  margin-bottom: 5px;
-  color: #9eb8b6;
-  font-size: 10px;
+  margin-bottom: 6px;
+  color: #b7cbc5;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
+  letter-spacing: 0.105em;
+  line-height: 1.1;
   text-transform: uppercase;
 }
 
@@ -137,26 +148,27 @@ body {
 
 .hud-value,
 .hud-value-row strong {
-  color: #f3f6e8;
-  font-size: 17px;
+  color: #f6f8ef;
+  font-size: 19px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.05;
 }
 
 .hud-time {
-  color: #f2d89a;
+  color: #ffe2a1;
 }
 
 .hud-status {
-  color: #8fe1c2;
-  font-size: 12px;
+  color: #9ce8c8;
+  font-size: 13px;
+  letter-spacing: 0.025em;
 }
 
 .health-track {
   display: block;
-  width: 58px;
-  height: 6px;
+  width: 62px;
+  height: 7px;
   overflow: hidden;
   border-radius: 999px;
   background: #35434a;
@@ -167,35 +179,38 @@ body {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #5fc99d, #b9e889);
-  transition: width 120ms ease-out;
+  background: linear-gradient(90deg, #53c49a, #c0ed92);
+  box-shadow: 0 0 9px rgb(117 222 167 / 36%);
+  transition: width 150ms ease-out;
 }
 
 .hud-controls {
   align-items: center;
+  gap: 6px;
   padding: 6px;
-  border: 1px solid rgb(187 218 212 / 18%);
-  border-radius: 10px;
-  background: rgb(9 18 29 / 78%);
-  backdrop-filter: blur(8px);
+  border: 1px solid var(--ui-border);
+  border-radius: 11px;
+  background: var(--ui-panel);
+  box-shadow: 0 7px 20px rgb(0 0 0 / 24%);
+  backdrop-filter: blur(10px);
   pointer-events: auto;
 }
 
 .sound-controls {
   position: absolute;
   z-index: 4;
-  right: clamp(12px, 2vw, 26px);
-  bottom: clamp(12px, 2vw, 26px);
+  right: clamp(14px, 1.9vw, 28px);
+  bottom: clamp(14px, 1.9vw, 28px);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid rgb(187 218 212 / 18%);
-  border-radius: 9px;
-  background: rgb(9 18 29 / 86%);
-  box-shadow: 0 5px 18px rgb(0 0 0 / 18%);
-  backdrop-filter: blur(8px);
-  color: #b6c8c3;
+  gap: 9px;
+  padding: 7px 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-panel);
+  box-shadow: 0 7px 20px rgb(0 0 0 / 28%);
+  backdrop-filter: blur(10px);
+  color: #c2d2ce;
   font-family: Inter, "Segoe UI", sans-serif;
   pointer-events: auto;
 }
@@ -203,51 +218,71 @@ body {
 .volume-control {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 9px;
+  gap: 7px;
+  font-size: 10px;
   font-weight: 700;
 }
 
 .volume-control input {
-  width: 82px;
-  height: 14px;
+  width: 88px;
+  height: 16px;
   margin: 0;
-  accent-color: #9ed5b5;
+  accent-color: var(--ui-accent);
   cursor: pointer;
 }
 
 .state-pill {
-  padding: 0 8px;
-  color: #a7e4c6;
-  font-size: 10px;
+  padding: 0 9px;
+  color: var(--ui-accent);
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.085em;
+  white-space: nowrap;
 }
 
 .hud-button,
 .overlay-button {
-  border: 1px solid #536a69;
-  border-radius: 7px;
-  padding: 7px 10px;
-  background: #243b42;
-  color: #f1f5e9;
+  border: 1px solid #617c77;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, #2b474c, #20383e);
+  color: var(--ui-ink);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .hud-button:hover,
 .overlay-button:hover {
-  border-color: #9ed5b5;
-  background: #31544e;
+  border-color: #b1e6c6;
+  background: linear-gradient(180deg, #3e6a5a, #2e5149);
+  box-shadow: 0 5px 16px rgb(0 0 0 / 24%), 0 0 0 1px rgb(177 230 198 / 12%);
+  transform: translateY(-1px);
+}
+
+.hud-button:active,
+.overlay-button:active {
+  background: #28443e;
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 25%);
+  transform: translateY(1px) scale(0.985);
 }
 
 .hud-button:focus-visible,
 .overlay-button:focus-visible {
-  outline: 2px solid #d5ef9e;
-  outline-offset: 2px;
+  outline: 3px solid #d5ef9e;
+  outline-offset: 3px;
+}
+
+.hud-button:disabled,
+.overlay-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .state-overlay {
@@ -257,10 +292,11 @@ body {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: rgb(7 13 24 / 62%);
-  backdrop-filter: blur(5px);
+  background: rgb(6 12 22 / 70%);
+  backdrop-filter: blur(7px);
   font-family: Inter, "Segoe UI", sans-serif;
   text-align: center;
+  pointer-events: none;
 }
 
 .state-overlay[hidden] {
@@ -268,32 +304,39 @@ body {
 }
 
 .state-panel {
-  width: min(360px, calc(100% - 32px));
-  padding: 28px;
-  border: 1px solid rgb(183 221 202 / 25%);
-  border-radius: 16px;
-  background: linear-gradient(145deg, #1d3040, #12212f);
-  box-shadow: 0 18px 55px rgb(0 0 0 / 40%);
-  color: #eef5f1;
+  width: min(410px, calc(100% - 32px));
+  padding: clamp(24px, 3vw, 34px);
+  border: 1px solid rgb(183 221 202 / 32%);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgb(105 173 146 / 12%), transparent 58%),
+    linear-gradient(145deg, #203647, #12212f 78%);
+  box-shadow:
+    0 24px 70px rgb(0 0 0 / 52%),
+    inset 0 1px 0 rgb(255 255 255 / 5%);
+  color: var(--ui-ink);
+  pointer-events: auto;
 }
 
 .state-panel h1 {
   margin: 0;
-  font-size: clamp(22px, 4vw, 34px);
-  letter-spacing: 0.02em;
+  font-size: clamp(25px, 4vw, 36px);
+  letter-spacing: 0.015em;
+  line-height: 1.12;
 }
 
 .state-panel p {
-  margin: 10px 0 20px;
-  color: #b6c8c3;
-  font-size: 14px;
-  line-height: 1.5;
+  max-width: 34ch;
+  margin: 12px auto 22px;
+  color: #c2d1cd;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
 .overlay-actions {
   display: flex;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -313,89 +356,106 @@ body {
 }
 
 .overlay-score-summary > div {
-  padding: 10px;
-  border: 1px solid rgb(187 218 212 / 18%);
-  border-radius: 8px;
-  background: rgb(9 18 29 / 55%);
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 9px;
+  background: rgb(9 18 29 / 68%);
 }
 
 .overlay-score-summary span {
   display: block;
   margin-bottom: 5px;
-  color: #9eb8b6;
-  font-size: 9px;
+  color: #b7cbc5;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .overlay-score-summary strong {
-  color: #f3f6e8;
-  font-size: 18px;
+  color: #f6f8ef;
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
 
 .overlay-button {
-  min-width: 145px;
-  padding: 10px 16px;
-  background: #396e5b;
-  font-size: 13px;
+  min-width: 158px;
+  padding: 12px 19px;
+  border-color: #65a98b;
+  background: linear-gradient(180deg, #43846a, #326c58);
+  box-shadow: 0 8px 22px rgb(19 74 53 / 28%);
+  font-size: 14px;
 }
 
 .overlay-button-secondary {
-  background: #243b42;
+  border-color: #617c77;
+  background: linear-gradient(180deg, #2b474c, #20383e);
 }
 
 @media (max-width: 720px) {
   .game-hud {
     flex-direction: column;
     gap: 5px;
+    top: 8px;
+    right: 8px;
+    left: 8px;
   }
 
   .hud-metrics {
     width: 100%;
     display: grid;
-    grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
   }
 
   .hud-card,
   .health-card {
     min-width: 0;
-    padding: 6px 7px;
-    border-radius: 6px;
+    padding: 6px 8px;
+    border-radius: 7px;
+  }
+
+  .health-card,
+  .score-card,
+  .hud-card:nth-child(3) {
+    grid-column: span 2;
+  }
+
+  .hud-card:nth-child(4) {
+    grid-column: span 2;
   }
 
   .player-card {
     min-width: 0;
+    grid-column: span 4;
   }
 
   .hud-label {
     margin-bottom: 4px;
-    font-size: 8px;
-    letter-spacing: 0.08em;
+    font-size: 9px;
+    letter-spacing: 0.07em;
   }
 
   .hud-value,
   .hud-value-row strong {
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .hud-status {
-    font-size: 9px;
+    font-size: 10px;
   }
 
   .powerup-status {
-    min-height: 8px;
+    min-height: 10px;
     margin-top: 3px;
-    font-size: 6px;
+    font-size: 8px;
     letter-spacing: 0;
   }
 
   .score-records {
-    gap: 4px;
+    gap: 7px;
     margin-top: 3px;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .score-records strong {
@@ -403,37 +463,121 @@ body {
   }
 
   .health-track {
-    display: none;
+    width: 44px;
+    height: 6px;
+  }
+
+  .hud-value-row {
+    gap: 7px;
   }
 
   .hud-controls {
     align-self: flex-end;
     gap: 4px;
-    padding: 4px;
+    padding: 4px 5px;
   }
 
   .sound-controls {
-    right: 8px;
+    right: auto;
+    left: 8px;
     bottom: 8px;
     gap: 5px;
     padding: 4px 6px;
   }
 
+  #sound-mute-button {
+    width: 32px;
+    min-width: 32px;
+    padding: 4px;
+    font-size: 0;
+  }
+
+  #sound-mute-button::before {
+    display: block;
+    width: 16px;
+    height: 14px;
+    background: #d8f3e4;
+    clip-path: polygon(0 32%, 34% 32%, 100% 0, 100% 100%, 34% 68%, 0 68%);
+  }
+
+  #sound-mute-button[aria-pressed="true"] {
+    border-color: #d28d79;
+    background: #4a3339;
+  }
+
+  #sound-mute-button[aria-pressed="true"]::before {
+    background: #ffc0a8;
+  }
+
   .volume-control {
     gap: 4px;
-    font-size: 8px;
+    font-size: 9px;
   }
 
   .volume-control input {
-    width: 60px;
+    width: 58px;
   }
 
   .hud-button {
-    padding: 5px 8px;
-    font-size: 10px;
+    min-height: 30px;
+    padding: 5px 9px;
+    font-size: 11px;
   }
 
   .state-pill {
     font-size: 9px;
+  }
+
+  .state-panel {
+    width: min(390px, calc(100% - 24px));
+    padding: 22px 18px;
+    border-radius: 15px;
+  }
+
+  .state-panel p {
+    margin: 10px auto 17px;
+    font-size: 14px;
+  }
+
+  .overlay-button {
+    min-width: 145px;
+    padding: 11px 16px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hud-controls {
+    align-self: flex-start;
+  }
+
+  .sound-controls {
+    right: 6px;
+    left: auto;
+    bottom: 6px;
+  }
+
+  .volume-control {
+    font-size: 0;
+  }
+
+  .volume-control::before {
+    content: "Vol";
+    color: #c2d2ce;
+    font-size: 8px;
+    font-weight: 700;
+  }
+
+  .volume-control input {
+    width: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
