@@ -5,28 +5,95 @@
   const LOGICAL_HEIGHT = 720;
   const BACKGROUND_COLOR = "#111827";
   const MAX_DELTA_SECONDS = 0.1;
-  const PLAYER_MAX_HEALTH = 3;
-  const GAME_DURATION_SECONDS = 180;
   const BEST_SCORE_STORAGE_KEY = "canvas-wilds-best-score";
-  const POWER_UP_CONFIG = Object.freeze({
-    health: Object.freeze({
-      label: "HEALTH",
-      durationSeconds: 0,
-      restoreAmount: 1,
-      color: "#7fe0a0",
+  const GAMEPLAY_CONFIG = Object.freeze({
+    durationSeconds: 180,
+    player: Object.freeze({
+      startX: 150,
+      startY: 408,
+      speed: 230,
+      normalSpeedMultiplier: 1,
+      maxHealth: 4,
+      collisionDamage: 1,
+      damageCooldownSeconds: 1,
+      invulnerabilitySeconds: 1.25,
+      hitFlashSeconds: 0.22,
     }),
-    speed: Object.freeze({
-      label: "SPEED",
-      durationSeconds: 8,
-      speedMultiplier: 1.6,
-      color: "#f5ca68",
+    enemyDamagePerHit: 1,
+    enemies: Object.freeze({
+      difficulty: Object.freeze({
+        rampStartSeconds: 30,
+        rampDurationSeconds: 120,
+        maxSpeedMultiplier: 1.45,
+      }),
+      spawns: Object.freeze([
+        Object.freeze({ x: 500, y: 362, type: "slime" }),
+        Object.freeze({ x: 825, y: 421, type: "wisp" }),
+        Object.freeze({ x: 1078, y: 328, type: "beetle" }),
+      ]),
+      types: Object.freeze({
+        slime: Object.freeze({
+          speed: 45,
+          health: 2,
+          scoreValue: 50,
+          detectionDistance: 380,
+        }),
+        wisp: Object.freeze({
+          speed: 58,
+          health: 1,
+          scoreValue: 100,
+          detectionDistance: 300,
+        }),
+        beetle: Object.freeze({
+          speed: 38,
+          health: 3,
+          scoreValue: 75,
+          detectionDistance: 270,
+        }),
+      }),
     }),
-    invulnerability: Object.freeze({
-      label: "INVULN",
-      durationSeconds: 5,
-      color: "#a99aff",
+    collectibles: Object.freeze({
+      respawnDelaySeconds: 24,
+      scoreValues: Object.freeze({
+        coin: 25,
+        crystal: 50,
+        potion: 75,
+      }),
+      spawns: Object.freeze([
+        Object.freeze({ x: 110, y: 435, type: "coin" }),
+        Object.freeze({ x: 674, y: 540, type: "crystal" }),
+        Object.freeze({ x: 858, y: 434, type: "potion" }),
+        Object.freeze({ x: 1092, y: 326, type: "coin" }),
+      ]),
+    }),
+    powerUps: Object.freeze({
+      spawns: Object.freeze([
+        Object.freeze({ x: 910, y: 520, type: "health" }),
+        Object.freeze({ x: 608, y: 535, type: "speed" }),
+        Object.freeze({ x: 1134, y: 319, type: "invulnerability" }),
+      ]),
+      types: Object.freeze({
+        health: Object.freeze({
+          label: "HEALTH",
+          durationSeconds: 0,
+          restoreAmount: 1,
+          color: "#7fe0a0",
+        }),
+        speed: Object.freeze({
+          label: "SPEED",
+          durationSeconds: 7.5,
+          speedMultiplier: 1.35,
+          color: "#f5ca68",
+        }),
+        invulnerability: Object.freeze({
+          label: "INVULN",
+          durationSeconds: 3.5,
+          color: "#a99aff",
+        }),
+      }),
     }),
   });
+  const POWER_UP_CONFIG = GAMEPLAY_CONFIG.powerUps.types;
   const GAME_STATES = Object.freeze({
     MENU: "MENU",
     PLAYING: "PLAYING",
@@ -568,7 +635,7 @@
   }
 
   class GameStateManager {
-    constructor(durationSeconds = GAME_DURATION_SECONDS) {
+    constructor(durationSeconds = GAMEPLAY_CONFIG.durationSeconds) {
       if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
         throw new RangeError("Game duration must be a positive finite number.");
       }
@@ -1612,7 +1679,9 @@
       let damageApplied = false;
       if (
         collisionSystem.contacts.length > 0 &&
-        player.healthSystem.applyDamage()
+        player.healthSystem.applyDamage(
+          GAMEPLAY_CONFIG.player.collisionDamage,
+        )
       ) {
         const enemy = collisionSystem.contacts[0].enemy;
         this.recordEvent("player-hit", enemy);
@@ -1638,21 +1707,18 @@
         coin: {
           width: 30,
           height: 30,
-          scoreValue: 25,
           hitbox: { offsetX: 4, offsetY: 4, width: 22, height: 22 },
           color: "#f5ca68",
         },
         crystal: {
           width: 30,
           height: 38,
-          scoreValue: 50,
           hitbox: { offsetX: 6, offsetY: 5, width: 18, height: 28 },
           color: "#73e3d0",
         },
         potion: {
           width: 30,
           height: 36,
-          scoreValue: 75,
           hitbox: { offsetX: 5, offsetY: 4, width: 20, height: 30 },
           color: "#ff899b",
         },
@@ -1667,7 +1733,7 @@
       this.type = type;
       this.width = design.width;
       this.height = design.height;
-      this.scoreValue = design.scoreValue;
+      this.scoreValue = GAMEPLAY_CONFIG.collectibles.scoreValues[type];
       this.hitbox = { ...design.hitbox };
       this.color = design.color;
       this.collected = false;
@@ -2234,7 +2300,9 @@
         remainingSeconds: config.durationSeconds,
       });
       if (powerUp.type === "speed") {
-        player.speedMultiplier = config.speedMultiplier;
+        player.speedMultiplier =
+          GAMEPLAY_CONFIG.player.normalSpeedMultiplier *
+          config.speedMultiplier;
       } else if (powerUp.type === "invulnerability") {
         player.healthSystem.powerUpInvulnerable = true;
       }
@@ -2252,7 +2320,8 @@
 
         this.activeEffects.delete(type);
         if (type === "speed") {
-          player.speedMultiplier = 1;
+          player.speedMultiplier =
+            GAMEPLAY_CONFIG.player.normalSpeedMultiplier;
         } else if (type === "invulnerability") {
           player.healthSystem.powerUpInvulnerable = false;
         }
@@ -2286,8 +2355,17 @@
   }
 
   class CollectibleSystem {
-    constructor(collectibles) {
+    constructor(
+      collectibles,
+      respawnDelaySeconds = GAMEPLAY_CONFIG.collectibles.respawnDelaySeconds,
+    ) {
+      if (!Number.isFinite(respawnDelaySeconds) || respawnDelaySeconds < 0) {
+        throw new RangeError("Collectible respawn delay must be non-negative.");
+      }
+
       this.activeItems = collectibles;
+      this.respawnDelaySeconds = respawnDelaySeconds;
+      this.pendingRespawns = [];
       this.collectedItems = new Set();
       this.events = [];
       this.elapsedSeconds = 0;
@@ -2296,6 +2374,7 @@
     /** Collect overlapping items once, award points, and remove them from play. */
     update(player, deltaSeconds, scoreSystem, scorePopups, effects) {
       this.elapsedSeconds += deltaSeconds;
+      this.updateRespawns(deltaSeconds);
       const playerBounds = getAABB(player);
       const remainingItems = [];
       const collectedItems = [];
@@ -2320,6 +2399,14 @@
         collectible.collected = true;
         this.collectedItems.add(collectible);
         collectedItems.push(collectible);
+        if (this.respawnDelaySeconds > 0) {
+          this.pendingRespawns.push({
+            x: collectible.x,
+            y: collectible.y,
+            type: collectible.type,
+            remainingSeconds: this.respawnDelaySeconds,
+          });
+        }
         const points = scoreSystem.awardCollectible(collectible);
         if (points > 0) {
           scorePopups.spawn(
@@ -2340,6 +2427,24 @@
       return collectedItems;
     }
 
+    updateRespawns(deltaSeconds) {
+      const pendingRespawns = [];
+      for (const respawn of this.pendingRespawns) {
+        respawn.remainingSeconds = Math.max(
+          0,
+          respawn.remainingSeconds - deltaSeconds,
+        );
+        if (respawn.remainingSeconds === 0) {
+          this.activeItems.push(
+            new Collectible(respawn.x, respawn.y, respawn.type),
+          );
+        } else {
+          pendingRespawns.push(respawn);
+        }
+      }
+      this.pendingRespawns = pendingRespawns;
+    }
+
     recordEvent(collectible, points) {
       this.events.push({
         collectible,
@@ -2358,45 +2463,34 @@
         slime: {
           width: 48,
           height: 40,
-          speed: 42,
-          health: 2,
-          scoreValue: 50,
-          detectionDistance: 400,
           hitbox: { offsetX: 5, offsetY: 7, width: 38, height: 31 },
         },
         wisp: {
           width: 44,
           height: 54,
-          speed: 68,
-          health: 1,
-          scoreValue: 100,
-          detectionDistance: 320,
           hitbox: { offsetX: 8, offsetY: 5, width: 28, height: 44 },
         },
         beetle: {
           width: 50,
           height: 38,
-          speed: 34,
-          health: 3,
-          scoreValue: 75,
-          detectionDistance: 280,
           hitbox: { offsetX: 6, offsetY: 8, width: 38, height: 27 },
         },
       };
       const design = designs[type];
-      if (!design) {
+      const stats = GAMEPLAY_CONFIG.enemies.types[type];
+      if (!design || !stats) {
         throw new Error(`Unknown enemy type: "${type}".`);
       }
 
       this.type = type;
       this.width = design.width;
       this.height = design.height;
-      this.speed = options.speed === undefined ? design.speed : options.speed;
-      this.health = design.health;
-      this.scoreValue = design.scoreValue;
+      this.speed = options.speed === undefined ? stats.speed : options.speed;
+      this.health = stats.health;
+      this.scoreValue = stats.scoreValue;
       this.detectionDistance =
         options.detectionDistance === undefined
-          ? design.detectionDistance
+          ? stats.detectionDistance
           : options.detectionDistance;
       this.hitbox = { ...design.hitbox };
       this.state = "idle";
@@ -2405,7 +2499,7 @@
     }
 
     /** Detect the player and chase while in range; otherwise remain idle. */
-    update(player, deltaSeconds) {
+    update(player, deltaSeconds, speedMultiplier = 1) {
       const horizontal =
         player.x + player.width / 2 - (this.x + this.width / 2);
       const vertical =
@@ -2420,29 +2514,35 @@
       this.state = "chasing";
       const stoppingDistance = (this.width + player.width) / 2;
       if (distance > stoppingDistance && distance > 0) {
-        this.move(horizontal / distance, vertical / distance, deltaSeconds);
+        this.move(
+          horizontal / distance,
+          vertical / distance,
+          deltaSeconds,
+          speedMultiplier,
+        );
       }
     }
 
     /** Move by elapsed time while keeping the full sprite within the canvas. */
-    move(horizontal, vertical, deltaSeconds) {
+    move(horizontal, vertical, deltaSeconds, speedMultiplier = 1) {
+      const distance = this.speed * speedMultiplier * deltaSeconds;
       this.x = Math.max(
         0,
         Math.min(
-          this.x + horizontal * this.speed * deltaSeconds,
+          this.x + horizontal * distance,
           LOGICAL_WIDTH - this.width,
         ),
       );
       this.y = Math.max(
         0,
         Math.min(
-          this.y + vertical * this.speed * deltaSeconds,
+          this.y + vertical * distance,
           LOGICAL_HEIGHT - this.height,
         ),
       );
     }
 
-    takeDamage(amount = 1) {
+    takeDamage(amount = GAMEPLAY_CONFIG.enemyDamagePerHit) {
       if (!Number.isInteger(amount) || amount <= 0) {
         throw new RangeError("Enemy damage must be a positive integer.");
       }
@@ -2646,16 +2746,18 @@
   }
 
   class PlayerHealthSystem {
-    constructor(maxHealth = PLAYER_MAX_HEALTH) {
+    constructor(maxHealth = GAMEPLAY_CONFIG.player.maxHealth) {
       if (!Number.isInteger(maxHealth) || maxHealth <= 0) {
         throw new RangeError("Maximum player health must be a positive integer.");
       }
 
       this.maxHealth = maxHealth;
       this.currentHealth = maxHealth;
-      this.damageCooldownDuration = 0.75;
-      this.invulnerabilityDuration = 1.1;
-      this.hitFlashDuration = 0.22;
+      this.damageCooldownDuration =
+        GAMEPLAY_CONFIG.player.damageCooldownSeconds;
+      this.invulnerabilityDuration =
+        GAMEPLAY_CONFIG.player.invulnerabilitySeconds;
+      this.hitFlashDuration = GAMEPLAY_CONFIG.player.hitFlashSeconds;
       this.damageCooldownRemaining = 0;
       this.invulnerabilityRemaining = 0;
       this.hitFlashRemaining = 0;
@@ -2684,7 +2786,7 @@
       );
     }
 
-    restore(amount = 1) {
+    restore(amount = POWER_UP_CONFIG.health.restoreAmount) {
       if (!Number.isInteger(amount) || amount <= 0) {
         throw new RangeError("Health restoration must be a positive integer.");
       }
@@ -2695,7 +2797,7 @@
     }
 
     /** Apply damage only when cooldown and invulnerability allow a new hit. */
-    applyDamage(amount = 1) {
+    applyDamage(amount = GAMEPLAY_CONFIG.player.collisionDamage) {
       if (!Number.isInteger(amount) || amount <= 0) {
         throw new RangeError("Damage must be a positive integer.");
       }
@@ -2728,13 +2830,15 @@
     constructor(x, y, options = {}) {
       this.width = 46;
       this.height = 66;
-      this.speed = 220;
-      this.speedMultiplier = 1;
+      this.speed = GAMEPLAY_CONFIG.player.speed;
+      this.speedMultiplier = GAMEPLAY_CONFIG.player.normalSpeedMultiplier;
       this.direction = "down";
       this.movementDirection = "idle";
       this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
       this.healthSystem = new PlayerHealthSystem(
-        options.maxHealth === undefined ? PLAYER_MAX_HEALTH : options.maxHealth,
+        options.maxHealth === undefined
+          ? GAMEPLAY_CONFIG.player.maxHealth
+          : options.maxHealth,
       );
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
@@ -2926,7 +3030,10 @@
       this.input = new InputHandler(() => this.togglePause());
       this.soundManager = new SoundManager();
       this.renderer = new Renderer(canvas);
-      this.player = new Player(150, 408, { maxHealth: PLAYER_MAX_HEALTH });
+      this.player = new Player(
+        GAMEPLAY_CONFIG.player.startX,
+        GAMEPLAY_CONFIG.player.startY,
+      );
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
       this.scoreSystem = new ScoreSystem();
@@ -2940,7 +3047,7 @@
       this.enemies = this.createEnemies();
       this.collectibleSystem = new CollectibleSystem(this.createCollectibles());
       this.powerUpSystem = new PowerUpSystem(this.createPowerUps());
-      this.gameState = new GameStateManager(GAME_DURATION_SECONDS);
+      this.gameState = new GameStateManager(GAMEPLAY_CONFIG.durationSeconds);
       this.hud = new HudRenderer({
         onPause: () => this.togglePause(),
         onMenu: () => this.gameState.showMenu(),
@@ -2989,28 +3096,21 @@
     }
 
     createEnemies() {
-      return [
-        new Enemy(500, 362, "slime"),
-        new Enemy(825, 421, "wisp"),
-        new Enemy(1078, 328, "beetle"),
-      ];
+      return GAMEPLAY_CONFIG.enemies.spawns.map(
+        ({ x, y, type }) => new Enemy(x, y, type),
+      );
     }
 
     createCollectibles() {
-      return [
-        new Collectible(110, 435, "coin"),
-        new Collectible(674, 540, "crystal"),
-        new Collectible(858, 434, "potion"),
-        new Collectible(1092, 326, "coin"),
-      ];
+      return GAMEPLAY_CONFIG.collectibles.spawns.map(
+        ({ x, y, type }) => new Collectible(x, y, type),
+      );
     }
 
     createPowerUps() {
-      return [
-        new PowerUp(285, 434, "health"),
-        new PowerUp(608, 535, "speed"),
-        new PowerUp(1134, 319, "invulnerability"),
-      ];
+      return GAMEPLAY_CONFIG.powerUps.spawns.map(
+        ({ x, y, type }) => new PowerUp(x, y, type),
+      );
     }
 
     /** Set up input and rendering, then start the animation loop. */
@@ -3095,8 +3195,9 @@
           { color: powerUp.color },
         );
       }
+      const enemySpeedMultiplier = this.getDifficultyMultiplier();
       for (const enemy of this.enemies) {
-        enemy.update(this.player, deltaSeconds);
+        enemy.update(this.player, deltaSeconds, enemySpeedMultiplier);
       }
       const collectedItems = this.collectibleSystem.update(
         this.player,
@@ -3141,7 +3242,20 @@
       this.gameState.update(deltaSeconds, this.player);
     }
 
-    damageEnemy(enemy, amount = 1) {
+    getDifficultyMultiplier() {
+      const progression = GAMEPLAY_CONFIG.enemies.difficulty;
+      const rampProgress = Math.min(
+        1,
+        Math.max(
+          0,
+          (this.gameState.elapsedSeconds - progression.rampStartSeconds) /
+            progression.rampDurationSeconds,
+        ),
+      );
+      return 1 + (progression.maxSpeedMultiplier - 1) * rampProgress;
+    }
+
+    damageEnemy(enemy, amount = GAMEPLAY_CONFIG.enemyDamagePerHit) {
       if (
         this.gameState.state !== GAME_STATES.PLAYING ||
         !this.enemies.includes(enemy)
@@ -3206,9 +3320,10 @@
 
     restart() {
       this.input.clear();
-      this.player.x = 150;
-      this.player.y = 408;
-      this.player.speedMultiplier = 1;
+      this.player.x = GAMEPLAY_CONFIG.player.startX;
+      this.player.y = GAMEPLAY_CONFIG.player.startY;
+      this.player.speedMultiplier =
+        GAMEPLAY_CONFIG.player.normalSpeedMultiplier;
       this.player.healthSystem.reset();
       this.player.direction = "down";
       this.player.movementDirection = "idle";
