@@ -75,8 +75,9 @@
     }
 
     /** Render the complete static environment behind future game objects. */
-    render() {
+    render(player) {
       this.renderBackground();
+      player.render(this.context);
     }
 
     /** Draw layered sky, distant scenery, platforms, and foreground details. */
@@ -432,10 +433,140 @@
     context.restore();
   }
 
+  class Player {
+    constructor(x, y) {
+      this.width = 46;
+      this.height = 66;
+      this.speed = 220;
+      this.direction = "right";
+      this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
+      this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
+    }
+
+    /** Move by normalized input and keep the player inside the logical canvas. */
+    move(horizontal, vertical, deltaSeconds) {
+      const inputLength = Math.hypot(horizontal, vertical);
+      if (inputLength === 0) {
+        return;
+      }
+
+      const distance = (this.speed * deltaSeconds) / inputLength;
+      this.x = Math.max(
+        0,
+        Math.min(this.x + horizontal * distance, LOGICAL_WIDTH - this.width),
+      );
+      this.y = Math.max(
+        0,
+        Math.min(this.y + vertical * distance, LOGICAL_HEIGHT - this.height),
+      );
+
+      if (horizontal !== 0) {
+        this.direction = horizontal < 0 ? "left" : "right";
+      }
+    }
+
+    /** Draw the explorer sprite using canvas shapes and the current facing. */
+    render(context) {
+      context.save();
+      context.translate(this.x, this.y);
+      if (this.direction === "left") {
+        context.translate(this.width, 0);
+        context.scale(-1, 1);
+      }
+
+      context.fillStyle = "rgba(10, 20, 27, 0.35)";
+      context.beginPath();
+      context.ellipse(this.width / 2, this.height - 1, 22, 5, 0, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = "#33494a";
+      context.beginPath();
+      context.roundRect(4, 27, 13, 23, 4);
+      context.fill();
+      context.fillStyle = "#d49a5d";
+      context.fillRect(6, 32, 9, 3);
+
+      context.fillStyle = "#493d3a";
+      context.fillRect(13, 48, 8, 12);
+      context.fillRect(26, 48, 8, 12);
+      context.fillStyle = "#26333b";
+      context.beginPath();
+      context.roundRect(10, 57, 14, 8, 3);
+      context.roundRect(24, 57, 14, 8, 3);
+      context.fill();
+      context.fillStyle = "#d9b479";
+      context.fillRect(13, 58, 8, 2);
+      context.fillRect(27, 58, 8, 2);
+
+      context.fillStyle = "#c85e47";
+      context.beginPath();
+      context.moveTo(9, 30);
+      context.quadraticCurveTo(10, 25, 16, 24);
+      context.lineTo(32, 24);
+      context.quadraticCurveTo(38, 27, 38, 33);
+      context.lineTo(35, 51);
+      context.lineTo(12, 51);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#f08a60";
+      context.fillRect(13, 29, 19, 3);
+      context.fillStyle = "#713f3b";
+      context.fillRect(12, 45, 24, 4);
+      context.fillStyle = "#efc678";
+      context.fillRect(21, 44, 6, 5);
+
+      context.fillStyle = "#d67350";
+      context.beginPath();
+      context.roundRect(6, 28, 8, 17, 4);
+      context.roundRect(33, 28, 8, 17, 4);
+      context.fill();
+      context.fillStyle = "#f0c08d";
+      context.beginPath();
+      context.arc(10, 45, 4, 0, Math.PI * 2);
+      context.arc(37, 45, 4, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = "#e9b875";
+      context.beginPath();
+      context.roundRect(13, 4, 22, 24, 9);
+      context.fill();
+      context.fillStyle = "#dc724f";
+      context.beginPath();
+      context.arc(24, 16, 15, Math.PI, Math.PI * 2);
+      context.lineTo(39, 15);
+      context.quadraticCurveTo(37, 6, 28, 4);
+      context.quadraticCurveTo(16, 3, 10, 14);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#f1c48f";
+      context.beginPath();
+      context.ellipse(26, 19, 10, 9, 0, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#57423c";
+      context.beginPath();
+      context.arc(29, 18, 1.5, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = "#efc678";
+      context.beginPath();
+      context.moveTo(12, 24);
+      context.lineTo(35, 24);
+      context.lineTo(32, 29);
+      context.lineTo(15, 29);
+      context.closePath();
+      context.fill();
+      context.fillStyle = "#fff0be";
+      context.fillRect(17, 25, 13, 2);
+
+      context.restore();
+    }
+  }
+
   class Game {
     constructor(canvas) {
       this.input = new InputHandler();
       this.renderer = new Renderer(canvas);
+      this.player = new Player(150, 408);
       this.previousFrameTime = 0;
       this.animationFrameId = null;
       this.loop = this.loop.bind(this);
@@ -457,7 +588,7 @@
       this.previousFrameTime = timestamp;
 
       this.update(deltaSeconds);
-      this.renderer.render();
+      this.renderer.render(this.player);
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
