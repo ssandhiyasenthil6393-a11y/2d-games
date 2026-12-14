@@ -8,6 +8,25 @@
   const PLAYER_MAX_HEALTH = 3;
   const GAME_DURATION_SECONDS = 180;
   const BEST_SCORE_STORAGE_KEY = "canvas-wilds-best-score";
+  const POWER_UP_CONFIG = Object.freeze({
+    health: Object.freeze({
+      label: "HEALTH",
+      durationSeconds: 0,
+      restoreAmount: 1,
+      color: "#7fe0a0",
+    }),
+    speed: Object.freeze({
+      label: "SPEED",
+      durationSeconds: 8,
+      speedMultiplier: 1.6,
+      color: "#f5ca68",
+    }),
+    invulnerability: Object.freeze({
+      label: "INVULN",
+      durationSeconds: 5,
+      color: "#a99aff",
+    }),
+  });
   const GAME_STATES = Object.freeze({
     MENU: "MENU",
     PLAYING: "PLAYING",
@@ -242,6 +261,7 @@
       this.time = this.getElement("hud-time");
       this.enemies = this.getElement("hud-enemies");
       this.playerStatus = this.getElement("hud-player-status");
+      this.powerUpStatus = this.getElement("hud-power-up-status");
       this.stateLabel = this.getElement("hud-game-state");
       this.menuButton = this.getElement("hud-menu-button");
       this.pauseButton = this.getElement("hud-pause-button");
@@ -265,7 +285,7 @@
     }
 
     /** Synchronize all HUD displays from the current game and entity data. */
-    update(gameState, player, enemies, scoreSystem) {
+    update(gameState, player, enemies, scoreSystem, powerUpSystem) {
       const healthSystem = player.healthSystem;
       this.setText(
         this.health,
@@ -290,6 +310,10 @@
       this.setText(
         this.playerStatus,
         this.getPlayerStatus(gameState, player),
+      );
+      this.setText(
+        this.powerUpStatus,
+        this.getPowerUpStatus(powerUpSystem),
       );
       this.setText(this.stateLabel, gameState.state.replace("_", " "));
 
@@ -328,6 +352,20 @@
         return "INVULNERABLE";
       }
       return player.movementDirection === "idle" ? "IDLE" : "MOVING";
+    }
+
+    getPowerUpStatus(powerUpSystem) {
+      const activeEffects = powerUpSystem.getActiveStatuses();
+      if (activeEffects.length === 0) {
+        return "No active effects";
+      }
+
+      return activeEffects
+        .map(
+          (effect) =>
+            `${effect.label} ${Math.ceil(effect.remainingSeconds)}s`,
+        )
+        .join(" · ");
     }
 
     formatTime(seconds) {
@@ -485,10 +523,12 @@
       player,
       enemies,
       collectibles,
+      powerUps,
       collisionSystem,
       debugMode,
       scorePopups,
       collectionEffects,
+      powerUpFeedback,
     ) {
       this.renderBackground();
       for (const enemy of enemies) {
@@ -497,6 +537,9 @@
       for (const collectible of collectibles) {
         collectible.render(this.context);
       }
+      for (const powerUp of powerUps) {
+        powerUp.render(this.context);
+      }
       player.render(this.context);
 
       if (debugMode) {
@@ -504,6 +547,7 @@
       }
       scorePopups.render(this.context);
       collectionEffects.render(this.context);
+      powerUpFeedback.render(this.context);
     }
 
     renderCollisionDebug(collisionSystem) {
@@ -1230,6 +1274,301 @@
     }
   }
 
+  class PowerUp {
+    constructor(x, y, type) {
+      const config = POWER_UP_CONFIG[type];
+      if (!config) {
+        throw new Error(`Unknown power-up type: "${type}".`);
+      }
+
+      this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - 34));
+      this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - 40));
+      this.width = 34;
+      this.height = 40;
+      this.type = type;
+      this.durationSeconds = config.durationSeconds;
+      this.color = config.color;
+      this.hitbox = { offsetX: 5, offsetY: 6, width: 24, height: 28 };
+      this.elapsedSeconds = 0;
+      this.collected = false;
+    }
+
+    update(deltaSeconds) {
+      this.elapsedSeconds += deltaSeconds;
+    }
+
+    render(context) {
+      const bob = Math.sin(this.elapsedSeconds * 3.4) * 2.5;
+      context.save();
+      context.translate(this.x, this.y + bob);
+
+      const glow = context.createRadialGradient(17, 20, 2, 17, 20, 28);
+      glow.addColorStop(0, `${this.color}66`);
+      glow.addColorStop(1, `${this.color}00`);
+      context.fillStyle = glow;
+      context.fillRect(-10, -8, 54, 56);
+
+      if (this.type === "health") {
+        this.drawHealth(context);
+      } else if (this.type === "speed") {
+        this.drawSpeed(context);
+      } else {
+        this.drawInvulnerability(context);
+      }
+      context.restore();
+    }
+
+    drawHealth(context) {
+      context.fillStyle = "#4d9c72";
+      context.beginPath();
+      context.roundRect(11, 3, 12, 8, 2);
+      context.fill();
+      context.fillStyle = "#b8efd0";
+      context.beginPath();
+      context.roundRect(6, 9, 22, 27, 8);
+      context.fill();
+      context.fillStyle = "#58bd7d";
+      context.beginPath();
+      context.roundRect(8, 19, 18, 15, 5);
+      context.fill();
+      context.fillStyle = "#f4fff0";
+      context.fillRect(15, 20, 4, 12);
+      context.fillRect(11, 24, 12, 4);
+      context.strokeStyle = "#dcffe5";
+      context.lineWidth = 1.5;
+      context.strokeRect(6, 9, 22, 27);
+    }
+
+    drawSpeed(context) {
+      context.fillStyle = "#ffd976";
+      context.strokeStyle = "#fff0b0";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(20, 3);
+      context.lineTo(13, 17);
+      context.lineTo(20, 17);
+      context.lineTo(11, 36);
+      context.lineTo(27, 16);
+      context.lineTo(20, 16);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.strokeStyle = "rgba(255, 232, 157, 0.8)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(4, 27);
+      context.lineTo(10, 27);
+      context.moveTo(5, 33);
+      context.lineTo(12, 33);
+      context.stroke();
+    }
+
+    drawInvulnerability(context) {
+      context.fillStyle = "#9385e8";
+      context.strokeStyle = "#d8d0ff";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(17, 3);
+      context.lineTo(29, 8);
+      context.lineTo(27, 24);
+      context.quadraticCurveTo(25, 33, 17, 38);
+      context.quadraticCurveTo(9, 33, 7, 24);
+      context.lineTo(5, 8);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#f5f0ff";
+      context.beginPath();
+      context.moveTo(17, 11);
+      context.lineTo(19, 17);
+      context.lineTo(25, 17);
+      context.lineTo(20, 21);
+      context.lineTo(22, 27);
+      context.lineTo(17, 23);
+      context.lineTo(12, 27);
+      context.lineTo(14, 21);
+      context.lineTo(9, 17);
+      context.lineTo(15, 17);
+      context.closePath();
+      context.fill();
+    }
+  }
+
+  class PowerUpNotice {
+    constructor(x, y, message, color) {
+      this.x = x;
+      this.y = y;
+      this.message = message;
+      this.color = color;
+      this.elapsedSeconds = 0;
+      this.durationSeconds = 1.25;
+    }
+
+    update(deltaSeconds) {
+      this.elapsedSeconds += deltaSeconds;
+    }
+
+    render(context) {
+      const progress = this.elapsedSeconds / this.durationSeconds;
+      const opacity = Math.max(0, 1 - progress);
+      if (opacity === 0) {
+        return;
+      }
+
+      context.save();
+      context.globalAlpha = opacity;
+      context.font = '700 13px "Segoe UI", sans-serif';
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      const width = context.measureText(this.message).width + 20;
+      const y = this.y - this.elapsedSeconds * 24;
+      context.fillStyle = "rgba(12, 24, 32, 0.9)";
+      context.strokeStyle = this.color;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.roundRect(this.x - width / 2, y - 12, width, 24, 8);
+      context.fill();
+      context.stroke();
+      context.fillStyle = this.color;
+      context.fillText(this.message, this.x, y);
+      context.restore();
+    }
+  }
+
+  class PowerUpFeedbackManager {
+    constructor() {
+      this.notices = [];
+    }
+
+    spawn(x, y, message, color) {
+      this.notices.push(new PowerUpNotice(x, y, message, color));
+    }
+
+    update(deltaSeconds) {
+      for (const notice of this.notices) {
+        notice.update(deltaSeconds);
+      }
+      this.notices = this.notices.filter(
+        (notice) => notice.elapsedSeconds < notice.durationSeconds,
+      );
+    }
+
+    render(context) {
+      for (const notice of this.notices) {
+        notice.render(context);
+      }
+    }
+
+    clear() {
+      this.notices = [];
+    }
+  }
+
+  class PowerUpSystem {
+    constructor(powerUps) {
+      this.activeItems = powerUps;
+      this.collectedItems = new Set();
+      this.activeEffects = new Map();
+      this.events = [];
+      this.elapsedSeconds = 0;
+    }
+
+    /** Expire timed effects and activate any power-ups touched by the player. */
+    update(player, deltaSeconds, collectionEffects, feedback) {
+      this.elapsedSeconds += deltaSeconds;
+      this.updateActiveEffects(player, deltaSeconds, collectionEffects, feedback);
+
+      const playerBounds = getAABB(player);
+      const remainingItems = [];
+      for (const powerUp of this.activeItems) {
+        powerUp.update(deltaSeconds);
+        const overlap = getAABBIntersection(playerBounds, getAABB(powerUp));
+        if (
+          !overlap ||
+          powerUp.collected ||
+          this.collectedItems.has(powerUp)
+        ) {
+          if (!powerUp.collected) {
+            remainingItems.push(powerUp);
+          }
+          continue;
+        }
+
+        powerUp.collected = true;
+        this.collectedItems.add(powerUp);
+        this.activate(powerUp, player, collectionEffects, feedback);
+      }
+      this.activeItems = remainingItems;
+    }
+
+    activate(powerUp, player, collectionEffects, feedback) {
+      const config = POWER_UP_CONFIG[powerUp.type];
+      const x = powerUp.x + powerUp.width / 2;
+      const y = powerUp.y + powerUp.height / 2;
+      collectionEffects.spawn(x, y, powerUp.color);
+
+      if (powerUp.type === "health") {
+        const restored = player.healthSystem.restore(config.restoreAmount);
+        const message = restored > 0 ? `+${restored} HEALTH` : "HEALTH FULL";
+        feedback.spawn(x, y, message, config.color);
+        this.recordEvent("activated", powerUp, { restored });
+        return;
+      }
+
+      this.activeEffects.set(powerUp.type, {
+        remainingSeconds: config.durationSeconds,
+      });
+      if (powerUp.type === "speed") {
+        player.speedMultiplier = config.speedMultiplier;
+      } else if (powerUp.type === "invulnerability") {
+        player.healthSystem.powerUpInvulnerable = true;
+      }
+      feedback.spawn(x, y, `${config.label} ACTIVE`, config.color);
+      this.recordEvent("activated", powerUp);
+    }
+
+    updateActiveEffects(player, deltaSeconds, collectionEffects, feedback) {
+      for (const [type, effect] of this.activeEffects) {
+        effect.remainingSeconds -= deltaSeconds;
+        if (effect.remainingSeconds > 0) {
+          continue;
+        }
+
+        this.activeEffects.delete(type);
+        if (type === "speed") {
+          player.speedMultiplier = 1;
+        } else if (type === "invulnerability") {
+          player.healthSystem.powerUpInvulnerable = false;
+        }
+        const config = POWER_UP_CONFIG[type];
+        const x = player.x + player.width / 2;
+        const y = player.y + 8;
+        collectionEffects.spawn(x, y, config.color);
+        feedback.spawn(x, y, `${config.label} ENDED`, config.color);
+        this.recordEvent("expired", { type });
+      }
+    }
+
+    getActiveStatuses() {
+      return [...this.activeEffects.entries()].map(([type, effect]) => ({
+        label: POWER_UP_CONFIG[type].label,
+        remainingSeconds: effect.remainingSeconds,
+      }));
+    }
+
+    recordEvent(type, powerUp, details = {}) {
+      this.events.push({
+        type,
+        powerUpType: powerUp.type,
+        time: this.elapsedSeconds,
+        ...details,
+      });
+      if (this.events.length > 100) {
+        this.events.shift();
+      }
+    }
+  }
+
   class CollectibleSystem {
     constructor(collectibles) {
       this.activeItems = collectibles;
@@ -1601,14 +1940,17 @@
       this.damageCooldownRemaining = 0;
       this.invulnerabilityRemaining = 0;
       this.hitFlashRemaining = 0;
+      this.powerUpInvulnerable = false;
+      this.visualElapsedSeconds = 0;
     }
 
     get isInvulnerable() {
-      return this.invulnerabilityRemaining > 0;
+      return this.invulnerabilityRemaining > 0 || this.powerUpInvulnerable;
     }
 
     /** Advance cooldown and visual-feedback timers using elapsed game time. */
     update(deltaSeconds) {
+      this.visualElapsedSeconds += deltaSeconds;
       this.damageCooldownRemaining = Math.max(
         0,
         this.damageCooldownRemaining - deltaSeconds,
@@ -1621,6 +1963,16 @@
         0,
         this.hitFlashRemaining - deltaSeconds,
       );
+    }
+
+    restore(amount = 1) {
+      if (!Number.isInteger(amount) || amount <= 0) {
+        throw new RangeError("Health restoration must be a positive integer.");
+      }
+
+      const previousHealth = this.currentHealth;
+      this.currentHealth = Math.min(this.maxHealth, this.currentHealth + amount);
+      return this.currentHealth - previousHealth;
     }
 
     /** Apply damage only when cooldown and invulnerability allow a new hit. */
@@ -1648,6 +2000,8 @@
       this.damageCooldownRemaining = 0;
       this.invulnerabilityRemaining = 0;
       this.hitFlashRemaining = 0;
+      this.powerUpInvulnerable = false;
+      this.visualElapsedSeconds = 0;
     }
   }
 
@@ -1656,6 +2010,7 @@
       this.width = 46;
       this.height = 66;
       this.speed = 220;
+      this.speedMultiplier = 1;
       this.direction = "down";
       this.movementDirection = "idle";
       this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
@@ -1686,7 +2041,8 @@
         .filter(Boolean)
         .join("-");
 
-      const distance = (this.speed * deltaSeconds) / inputLength;
+      const distance =
+        (this.speed * this.speedMultiplier * deltaSeconds) / inputLength;
       this.x = Math.max(
         0,
         Math.min(this.x + horizontal * distance, LOGICAL_WIDTH - this.width),
@@ -1729,7 +2085,7 @@
       context.save();
       if (this.healthSystem.isInvulnerable) {
         const blinkOn =
-          Math.floor(this.healthSystem.invulnerabilityRemaining * 14) % 2 === 0;
+          Math.floor(this.healthSystem.visualElapsedSeconds * 14) % 2 === 0;
         context.globalAlpha = blinkOn ? 0.4 : 1;
       }
       if (this.healthSystem.hitFlashRemaining > 0) {
@@ -1856,10 +2212,12 @@
       this.scoreSystem = new ScoreSystem();
       this.scorePopups = new ScorePopupManager();
       this.collectionEffects = new CollectionEffectManager();
+      this.powerUpFeedback = new PowerUpFeedbackManager();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
       this.enemies = this.createEnemies();
       this.collectibleSystem = new CollectibleSystem(this.createCollectibles());
+      this.powerUpSystem = new PowerUpSystem(this.createPowerUps());
       this.gameState = new GameStateManager(GAME_DURATION_SECONDS);
       this.hud = new HudRenderer({
         onPause: () => this.togglePause(),
@@ -1872,6 +2230,7 @@
           this.player,
           this.enemies,
           this.scoreSystem,
+          this.powerUpSystem,
         ),
       );
       this.scoreSystem.subscribe(() =>
@@ -1880,6 +2239,7 @@
           this.player,
           this.enemies,
           this.scoreSystem,
+          this.powerUpSystem,
         ),
       );
       this.previousFrameTime = 0;
@@ -1904,6 +2264,14 @@
       ];
     }
 
+    createPowerUps() {
+      return [
+        new PowerUp(285, 434, "health"),
+        new PowerUp(608, 535, "speed"),
+        new PowerUp(1134, 319, "invulnerability"),
+      ];
+    }
+
     /** Set up input and rendering, then start the animation loop. */
     initialize() {
       this.input.initialize();
@@ -1924,16 +2292,19 @@
         this.player,
         this.enemies,
         this.collectibleSystem.activeItems,
+        this.powerUpSystem.activeItems,
         this.collisionSystem,
         this.debugMode,
         this.scorePopups,
         this.collectionEffects,
+        this.powerUpFeedback,
       );
       this.hud.update(
         this.gameState,
         this.player,
         this.enemies,
         this.scoreSystem,
+        this.powerUpSystem,
       );
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
@@ -1947,6 +2318,7 @@
       this.player.healthSystem.update(deltaSeconds);
       this.scorePopups.update(deltaSeconds);
       this.collectionEffects.update(deltaSeconds);
+      this.powerUpFeedback.update(deltaSeconds);
       this.removeDefeatedEnemies();
       const keys = this.input.keys;
       const horizontal =
@@ -1957,6 +2329,12 @@
         Number(keys.has("ArrowUp") || keys.has("KeyW"));
 
       this.player.move(horizontal, vertical, deltaSeconds);
+      this.powerUpSystem.update(
+        this.player,
+        deltaSeconds,
+        this.collectionEffects,
+        this.powerUpFeedback,
+      );
       for (const enemy of this.enemies) {
         enemy.update(this.player, deltaSeconds);
       }
@@ -2010,6 +2388,7 @@
         this.player,
         this.enemies,
         this.scoreSystem,
+        this.powerUpSystem,
       );
       return true;
     }
@@ -2043,6 +2422,7 @@
     restart() {
       this.player.x = 150;
       this.player.y = 408;
+      this.player.speedMultiplier = 1;
       this.player.healthSystem.reset();
       this.player.direction = "down";
       this.player.movementDirection = "idle";
@@ -2057,10 +2437,12 @@
       this.collectibleSystem = new CollectibleSystem(
         this.createCollectibles(),
       );
+      this.powerUpSystem = new PowerUpSystem(this.createPowerUps());
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
       this.scorePopups.clear();
       this.collectionEffects.clear();
+      this.powerUpFeedback.clear();
       this.scoreSystem.resetCurrentScore();
       this.gameState.reset();
     }
