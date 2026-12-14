@@ -144,6 +144,7 @@
       this.sessionHighScore = 0;
       this.bestScore = this.loadBestScore();
       this.awardedEnemies = new Set();
+      this.awardedCollectibles = new Set();
       this.listeners = new Set();
     }
 
@@ -154,15 +155,29 @@
     }
 
     awardEnemyDefeat(enemy) {
-      if (enemy.health > 0 || this.awardedEnemies.has(enemy)) {
+      if (enemy.health > 0) {
         return 0;
       }
-      if (!Number.isSafeInteger(enemy.scoreValue) || enemy.scoreValue <= 0) {
-        throw new RangeError("Defeated enemies must have a positive integer score value.");
+      return this.award(enemy, this.awardedEnemies);
+    }
+
+    awardCollectible(collectible) {
+      if (!collectible.collected) {
+        return 0;
+      }
+      return this.award(collectible, this.awardedCollectibles);
+    }
+
+    award(source, awardedSources) {
+      if (awardedSources.has(source)) {
+        return 0;
+      }
+      if (!Number.isSafeInteger(source.scoreValue) || source.scoreValue <= 0) {
+        throw new RangeError("Score rewards must be positive integers.");
       }
 
-      this.awardedEnemies.add(enemy);
-      this.currentScore += enemy.scoreValue;
+      awardedSources.add(source);
+      this.currentScore += source.scoreValue;
       this.sessionHighScore = Math.max(
         this.sessionHighScore,
         this.currentScore,
@@ -172,7 +187,7 @@
         this.saveBestScore();
       }
       this.notify();
-      return enemy.scoreValue;
+      return source.scoreValue;
     }
 
     resetCurrentScore() {
@@ -466,10 +481,21 @@
     }
 
     /** Render the complete static environment behind future game objects. */
-    render(player, enemies, collisionSystem, debugMode, scorePopups) {
+    render(
+      player,
+      enemies,
+      collectibles,
+      collisionSystem,
+      debugMode,
+      scorePopups,
+      collectionEffects,
+    ) {
       this.renderBackground();
       for (const enemy of enemies) {
         enemy.render(this.context);
+      }
+      for (const collectible of collectibles) {
+        collectible.render(this.context);
       }
       player.render(this.context);
 
@@ -477,6 +503,7 @@
         this.renderCollisionDebug(collisionSystem);
       }
       scorePopups.render(this.context);
+      collectionEffects.render(this.context);
     }
 
     renderCollisionDebug(collisionSystem) {
@@ -970,6 +997,297 @@
 
     recordEvent(type, enemy) {
       this.events.push({ type, enemy, time: this.elapsedSeconds });
+      if (this.events.length > 100) {
+        this.events.shift();
+      }
+    }
+  }
+
+  class Collectible {
+    constructor(x, y, type) {
+      const designs = {
+        coin: {
+          width: 30,
+          height: 30,
+          scoreValue: 25,
+          hitbox: { offsetX: 4, offsetY: 4, width: 22, height: 22 },
+          color: "#f5ca68",
+        },
+        crystal: {
+          width: 30,
+          height: 38,
+          scoreValue: 50,
+          hitbox: { offsetX: 6, offsetY: 5, width: 18, height: 28 },
+          color: "#73e3d0",
+        },
+        potion: {
+          width: 30,
+          height: 36,
+          scoreValue: 75,
+          hitbox: { offsetX: 5, offsetY: 4, width: 20, height: 30 },
+          color: "#ff899b",
+        },
+      };
+      const design = designs[type];
+      if (!design) {
+        throw new Error(`Unknown collectible type: "${type}".`);
+      }
+
+      this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - design.width));
+      this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - design.height));
+      this.type = type;
+      this.width = design.width;
+      this.height = design.height;
+      this.scoreValue = design.scoreValue;
+      this.hitbox = { ...design.hitbox };
+      this.color = design.color;
+      this.collected = false;
+      this.elapsedSeconds = 0;
+    }
+
+    update(deltaSeconds) {
+      this.elapsedSeconds += deltaSeconds;
+    }
+
+    render(context) {
+      const bob = Math.sin(this.elapsedSeconds * 3.2) * 2.5;
+      context.save();
+      context.translate(this.x, this.y + bob);
+
+      if (this.type === "coin") {
+        this.drawCoin(context);
+      } else if (this.type === "crystal") {
+        this.drawCrystal(context);
+      } else {
+        this.drawPotion(context);
+      }
+
+      context.restore();
+    }
+
+    drawCoin(context) {
+      const glow = context.createRadialGradient(15, 15, 2, 15, 15, 22);
+      glow.addColorStop(0, "rgba(255, 216, 112, 0.3)");
+      glow.addColorStop(1, "rgba(255, 216, 112, 0)");
+      context.fillStyle = glow;
+      context.fillRect(-7, -7, 44, 44);
+
+      const coin = context.createLinearGradient(4, 4, 25, 26);
+      coin.addColorStop(0, "#fff0a1");
+      coin.addColorStop(0.5, "#f1b94f");
+      coin.addColorStop(1, "#c77b3f");
+      context.fillStyle = coin;
+      context.strokeStyle = "#ffe5a0";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(15, 15, 11, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.strokeStyle = "#a9673e";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.ellipse(15, 15, 4, 7, 0, 0, Math.PI * 2);
+      context.stroke();
+      context.fillStyle = "#fff4c2";
+      context.beginPath();
+      context.arc(11, 9, 2, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    drawCrystal(context) {
+      const glow = context.createRadialGradient(15, 19, 2, 15, 19, 25);
+      glow.addColorStop(0, "rgba(115, 227, 208, 0.3)");
+      glow.addColorStop(1, "rgba(115, 227, 208, 0)");
+      context.fillStyle = glow;
+      context.fillRect(-8, -5, 46, 48);
+
+      context.fillStyle = "#56c9bd";
+      context.strokeStyle = "#b8ffdf";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(15, 2);
+      context.lineTo(26, 13);
+      context.lineTo(21, 33);
+      context.lineTo(9, 36);
+      context.lineTo(4, 16);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#d1ffe3";
+      context.beginPath();
+      context.moveTo(15, 2);
+      context.lineTo(15, 17);
+      context.lineTo(9, 36);
+      context.lineTo(4, 16);
+      context.closePath();
+      context.fill();
+    }
+
+    drawPotion(context) {
+      context.fillStyle = "#a75d55";
+      context.beginPath();
+      context.roundRect(11, 2, 8, 7, 2);
+      context.fill();
+      context.fillStyle = "#e7c68b";
+      context.fillRect(10, 7, 10, 3);
+
+      const glass = context.createLinearGradient(5, 10, 26, 33);
+      glass.addColorStop(0, "#fff0d4");
+      glass.addColorStop(0.25, "#ff9ba5");
+      glass.addColorStop(1, "#bd5576");
+      context.fillStyle = glass;
+      context.strokeStyle = "#ffd1b2";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(11, 10);
+      context.lineTo(19, 10);
+      context.lineTo(19, 15);
+      context.quadraticCurveTo(27, 21, 25, 29);
+      context.quadraticCurveTo(24, 35, 15, 35);
+      context.quadraticCurveTo(6, 35, 5, 29);
+      context.quadraticCurveTo(3, 21, 11, 15);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.fillStyle = "rgba(255, 232, 199, 0.75)";
+      context.beginPath();
+      context.ellipse(10, 23, 2, 5, -0.2, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  class CollectionEffect {
+    constructor(x, y, color) {
+      this.x = x;
+      this.y = y;
+      this.color = color;
+      this.elapsedSeconds = 0;
+      this.durationSeconds = 0.48;
+    }
+
+    update(deltaSeconds) {
+      this.elapsedSeconds += deltaSeconds;
+    }
+
+    render(context) {
+      const progress = this.elapsedSeconds / this.durationSeconds;
+      if (progress >= 1) {
+        return;
+      }
+
+      context.save();
+      context.globalAlpha = 1 - progress;
+      context.strokeStyle = this.color;
+      context.fillStyle = "#fff0bd";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(this.x, this.y, 5 + progress * 24, 0, Math.PI * 2);
+      context.stroke();
+
+      for (let particle = 0; particle < 8; particle += 1) {
+        const angle = (particle / 8) * Math.PI * 2;
+        const distance = 7 + progress * 24;
+        context.beginPath();
+        context.arc(
+          this.x + Math.cos(angle) * distance,
+          this.y + Math.sin(angle) * distance,
+          3 * (1 - progress),
+          0,
+          Math.PI * 2,
+        );
+        context.fill();
+      }
+      context.restore();
+    }
+  }
+
+  class CollectionEffectManager {
+    constructor() {
+      this.effects = [];
+    }
+
+    spawn(x, y, color) {
+      this.effects.push(new CollectionEffect(x, y, color));
+    }
+
+    update(deltaSeconds) {
+      for (const effect of this.effects) {
+        effect.update(deltaSeconds);
+      }
+      this.effects = this.effects.filter(
+        (effect) => effect.elapsedSeconds < effect.durationSeconds,
+      );
+    }
+
+    render(context) {
+      for (const effect of this.effects) {
+        effect.render(context);
+      }
+    }
+
+    clear() {
+      this.effects = [];
+    }
+  }
+
+  class CollectibleSystem {
+    constructor(collectibles) {
+      this.activeItems = collectibles;
+      this.collectedItems = new Set();
+      this.events = [];
+      this.elapsedSeconds = 0;
+    }
+
+    /** Collect overlapping items once, award points, and remove them from play. */
+    update(player, deltaSeconds, scoreSystem, scorePopups, effects) {
+      this.elapsedSeconds += deltaSeconds;
+      const playerBounds = getAABB(player);
+      const remainingItems = [];
+
+      for (const collectible of this.activeItems) {
+        collectible.update(deltaSeconds);
+        const overlap = getAABBIntersection(
+          playerBounds,
+          getAABB(collectible),
+        );
+        if (
+          !overlap ||
+          collectible.collected ||
+          this.collectedItems.has(collectible)
+        ) {
+          if (!collectible.collected) {
+            remainingItems.push(collectible);
+          }
+          continue;
+        }
+
+        collectible.collected = true;
+        this.collectedItems.add(collectible);
+        const points = scoreSystem.awardCollectible(collectible);
+        if (points > 0) {
+          scorePopups.spawn(
+            collectible.x + collectible.width / 2,
+            collectible.y,
+            points,
+          );
+          effects.spawn(
+            collectible.x + collectible.width / 2,
+            collectible.y + collectible.height / 2,
+            collectible.color,
+          );
+        }
+        this.recordEvent(collectible, points);
+      }
+
+      this.activeItems = remainingItems;
+    }
+
+    recordEvent(collectible, points) {
+      this.events.push({
+        collectible,
+        points,
+        time: this.elapsedSeconds,
+      });
       if (this.events.length > 100) {
         this.events.shift();
       }
@@ -1537,9 +1855,11 @@
       this.collisionResponse = new CollisionResponseSystem();
       this.scoreSystem = new ScoreSystem();
       this.scorePopups = new ScorePopupManager();
+      this.collectionEffects = new CollectionEffectManager();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
       this.enemies = this.createEnemies();
+      this.collectibleSystem = new CollectibleSystem(this.createCollectibles());
       this.gameState = new GameStateManager(GAME_DURATION_SECONDS);
       this.hud = new HudRenderer({
         onPause: () => this.togglePause(),
@@ -1575,6 +1895,15 @@
       ];
     }
 
+    createCollectibles() {
+      return [
+        new Collectible(110, 435, "coin"),
+        new Collectible(674, 540, "crystal"),
+        new Collectible(858, 434, "potion"),
+        new Collectible(1092, 326, "coin"),
+      ];
+    }
+
     /** Set up input and rendering, then start the animation loop. */
     initialize() {
       this.input.initialize();
@@ -1594,9 +1923,11 @@
       this.renderer.render(
         this.player,
         this.enemies,
+        this.collectibleSystem.activeItems,
         this.collisionSystem,
         this.debugMode,
         this.scorePopups,
+        this.collectionEffects,
       );
       this.hud.update(
         this.gameState,
@@ -1615,6 +1946,7 @@
 
       this.player.healthSystem.update(deltaSeconds);
       this.scorePopups.update(deltaSeconds);
+      this.collectionEffects.update(deltaSeconds);
       this.removeDefeatedEnemies();
       const keys = this.input.keys;
       const horizontal =
@@ -1628,6 +1960,13 @@
       for (const enemy of this.enemies) {
         enemy.update(this.player, deltaSeconds);
       }
+      this.collectibleSystem.update(
+        this.player,
+        deltaSeconds,
+        this.scoreSystem,
+        this.scorePopups,
+        this.collectionEffects,
+      );
       this.collisionSystem.update(this.player, this.enemies);
       this.collisionResponse.update(
         this.player,
@@ -1715,9 +2054,13 @@
         0,
       );
       this.enemies = this.createEnemies();
+      this.collectibleSystem = new CollectibleSystem(
+        this.createCollectibles(),
+      );
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
       this.scorePopups.clear();
+      this.collectionEffects.clear();
       this.scoreSystem.resetCurrentScore();
       this.gameState.reset();
     }
