@@ -104,6 +104,28 @@
     TIME_UP: "TIME_UP",
     PLAYER_DEFEATED: "PLAYER_DEFEATED",
   });
+  const OVERLAY_COPY = Object.freeze({
+    [GAME_STATES.MENU]: Object.freeze({
+      eyebrow: "READY WHEN YOU ARE",
+      title: "Into the Wilds",
+      message: "Move with WASD or the arrow keys. Stay alert out there.",
+    }),
+    [GAME_STATES.PAUSED]: Object.freeze({
+      eyebrow: "TAKE A BREATHER",
+      title: "Game paused",
+      message: "Your expedition is standing by.",
+    }),
+    TIME_UP: Object.freeze({
+      eyebrow: "TIME EXPIRED",
+      title: "Game over",
+      message: "Time ran out. Ready to start another expedition?",
+    }),
+    PLAYER_DEFEATED: Object.freeze({
+      eyebrow: "EXPEDITION COMPLETE",
+      title: "Game over",
+      message: "Your expedition has ended. Ready to head back out?",
+    }),
+  });
   const SCROLL_KEYS = new Set([
     "ArrowUp",
     "ArrowDown",
@@ -458,6 +480,7 @@
       this.damageFlashRemainingSeconds = 0;
       this.transitionElapsedSeconds = 0;
       this.transitionActive = false;
+      this.cameraTransform = { offsetX: 0, offsetY: 0, zoom: 1 };
     }
 
     setGameState(state) {
@@ -558,11 +581,10 @@
           ? this.config.zoomIntensity * Math.sin(Math.PI * zoomProgress)
           : 0);
 
-      return {
-        offsetX,
-        offsetY,
-        zoom: Math.min(this.config.maxCameraZoom, zoom),
-      };
+      this.cameraTransform.offsetX = offsetX;
+      this.cameraTransform.offsetY = offsetY;
+      this.cameraTransform.zoom = Math.min(this.config.maxCameraZoom, zoom);
+      return this.cameraTransform;
     }
 
     render(context) {
@@ -594,6 +616,7 @@
   class InputHandler {
     constructor(onEscape = () => {}) {
       this.keys = new Set();
+      this.initialized = false;
       this.onEscape = onEscape;
       this.onKeyDown = this.handleKeyDown.bind(this);
       this.onKeyUp = this.handleKeyUp.bind(this);
@@ -602,6 +625,11 @@
 
     /** Start tracking keyboard input for future game controls. */
     initialize() {
+      if (this.initialized) {
+        return;
+      }
+
+      this.initialized = true;
       window.addEventListener("keydown", this.onKeyDown);
       window.addEventListener("keyup", this.onKeyUp);
       window.addEventListener("blur", this.onBlur);
@@ -974,17 +1002,16 @@
     }
 
     getPowerUpStatus(powerUpSystem) {
-      const activeEffects = powerUpSystem.getActiveStatuses();
-      if (activeEffects.length === 0) {
-        return "No active effects";
+      let status = "";
+      for (const [type, effect] of powerUpSystem.activeEffects) {
+        if (status) {
+          status += " · ";
+        }
+        status += `${POWER_UP_CONFIG[type].label} ${Math.ceil(
+          effect.remainingSeconds,
+        )}s`;
       }
-
-      return activeEffects
-        .map(
-          (effect) =>
-            `${effect.label} ${Math.ceil(effect.remainingSeconds)}s`,
-        )
-        .join(" · ");
+      return status || "No active effects";
     }
 
     formatTime(seconds) {
@@ -995,32 +1022,12 @@
     }
 
     updateOverlay(state, endReason) {
-      const gameOverCopy =
-        endReason === GAME_END_REASONS.TIME_UP
-          ? {
-              eyebrow: "TIME EXPIRED",
-              title: "Game over",
-              message: "Time ran out. Ready to start another expedition?",
-            }
-          : {
-              eyebrow: "EXPEDITION COMPLETE",
-              title: "Game over",
-              message: "Your expedition has ended. Ready to head back out?",
-            };
-      const overlayCopy = {
-        [GAME_STATES.MENU]: {
-          eyebrow: "READY WHEN YOU ARE",
-          title: "Into the Wilds",
-          message: "Move with WASD or the arrow keys. Stay alert out there.",
-        },
-        [GAME_STATES.PAUSED]: {
-          eyebrow: "TAKE A BREATHER",
-          title: "Game paused",
-          message: "Your expedition is standing by.",
-        },
-        [GAME_STATES.GAME_OVER]: gameOverCopy,
-      };
-      const copy = overlayCopy[state];
+      const copy =
+        state === GAME_STATES.GAME_OVER
+          ? endReason === GAME_END_REASONS.TIME_UP
+            ? OVERLAY_COPY.TIME_UP
+            : OVERLAY_COPY.PLAYER_DEFEATED
+          : OVERLAY_COPY[state];
       if (!copy) {
         return;
       }
@@ -1088,12 +1095,16 @@
     }
 
     update(deltaSeconds) {
-      for (const popup of this.popups) {
+      let activeCount = 0;
+      for (let index = 0; index < this.popups.length; index += 1) {
+        const popup = this.popups[index];
         popup.update(deltaSeconds);
+        if (popup.elapsed < popup.duration) {
+          this.popups[activeCount] = popup;
+          activeCount += 1;
+        }
       }
-      this.popups = this.popups.filter(
-        (popup) => popup.elapsed < popup.duration,
-      );
+      this.popups.length = activeCount;
     }
 
     render(context) {
@@ -1111,18 +1122,30 @@
     constructor(canvas) {
       this.canvas = canvas;
       this.context = canvas.getContext("2d");
+      this.backgroundCanvas = document.createElement("canvas");
+      this.backgroundContext = this.backgroundCanvas.getContext("2d");
+      this.backgroundCached = false;
       this.width = LOGICAL_WIDTH;
       this.height = LOGICAL_HEIGHT;
 
       if (!this.context) {
         throw new Error("Unable to initialize the 2D canvas context.");
       }
+      if (!this.backgroundContext) {
+        throw new Error("Unable to initialize the background canvas context.");
+      }
 
+      this.initialized = false;
       this.resize = this.resize.bind(this);
     }
 
     /** Match the backing resolution to the displayed size without changing logical coordinates. */
     initialize() {
+      if (this.initialized) {
+        return;
+      }
+
+      this.initialized = true;
       window.addEventListener("resize", this.resize);
       this.resize();
     }
@@ -1135,16 +1158,49 @@
         return;
       }
 
-      this.canvas.width = Math.round(bounds.width * pixelRatio);
-      this.canvas.height = Math.round(bounds.height * pixelRatio);
+      const backingWidth = Math.round(bounds.width * pixelRatio);
+      const backingHeight = Math.round(bounds.height * pixelRatio);
+      if (
+        this.canvas.width !== backingWidth ||
+        this.canvas.height !== backingHeight
+      ) {
+        this.canvas.width = backingWidth;
+        this.canvas.height = backingHeight;
+      }
       this.context.setTransform(
-        this.canvas.width / LOGICAL_WIDTH,
+        backingWidth / LOGICAL_WIDTH,
         0,
         0,
-        this.canvas.height / LOGICAL_HEIGHT,
+        backingHeight / LOGICAL_HEIGHT,
         0,
         0,
       );
+      this.cacheBackground(pixelRatio);
+    }
+
+    cacheBackground(pixelRatio) {
+      const cacheWidth = Math.round(LOGICAL_WIDTH * pixelRatio);
+      const cacheHeight = Math.round(LOGICAL_HEIGHT * pixelRatio);
+      if (
+        this.backgroundCached &&
+        this.backgroundCanvas.width === cacheWidth &&
+        this.backgroundCanvas.height === cacheHeight
+      ) {
+        return;
+      }
+
+      this.backgroundCanvas.width = cacheWidth;
+      this.backgroundCanvas.height = cacheHeight;
+      this.backgroundContext.setTransform(
+        cacheWidth / LOGICAL_WIDTH,
+        0,
+        0,
+        cacheHeight / LOGICAL_HEIGHT,
+        0,
+        0,
+      );
+      this.renderBackground(this.backgroundContext);
+      this.backgroundCached = true;
     }
 
     /** Render the complete static environment behind future game objects. */
@@ -1174,7 +1230,13 @@
       this.context.scale(camera.zoom, camera.zoom);
       this.context.translate(-LOGICAL_WIDTH / 2, -LOGICAL_HEIGHT / 2);
 
-      this.renderBackground();
+      this.context.drawImage(
+        this.backgroundCanvas,
+        0,
+        0,
+        LOGICAL_WIDTH,
+        LOGICAL_HEIGHT,
+      );
       for (const enemy of enemies) {
         enemy.render(this.context);
       }
@@ -1221,8 +1283,7 @@
     }
 
     /** Draw layered sky, distant scenery, platforms, and foreground details. */
-    renderBackground() {
-      const context = this.context;
+    renderBackground(context) {
       const sky = context.createLinearGradient(0, 0, 0, this.height);
       sky.addColorStop(0, "#111a33");
       sky.addColorStop(0.52, "#293a5a");
@@ -1573,29 +1634,39 @@
     context.restore();
   }
 
-  function getAABB(entity) {
-    return {
-      x: entity.x + entity.hitbox.offsetX,
-      y: entity.y + entity.hitbox.offsetY,
-      width: entity.hitbox.width,
-      height: entity.hitbox.height,
-    };
+  function getAABB(entity, bounds = {}) {
+    bounds.x = entity.x + entity.hitbox.offsetX;
+    bounds.y = entity.y + entity.hitbox.offsetY;
+    bounds.width = entity.hitbox.width;
+    bounds.height = entity.hitbox.height;
+    return bounds;
   }
 
-  function getAABBIntersection(first, second) {
-    const overlapX =
-      Math.min(first.x + first.width, second.x + second.width) -
-      Math.max(first.x, second.x);
-    const overlapY =
-      Math.min(first.y + first.height, second.y + second.height) -
-      Math.max(first.y, second.y);
+  function boundsIntersect(first, second) {
+    return (
+      first.x < second.x + second.width &&
+      first.x + first.width > second.x &&
+      first.y < second.y + second.height &&
+      first.y + first.height > second.y
+    );
+  }
 
-    return overlapX > 0 && overlapY > 0 ? { overlapX, overlapY } : null;
+  function hitboxesIntersect(first, second) {
+    const firstX = first.x + first.hitbox.offsetX;
+    const firstY = first.y + first.hitbox.offsetY;
+    const secondX = second.x + second.hitbox.offsetX;
+    const secondY = second.y + second.hitbox.offsetY;
+    return (
+      firstX < secondX + second.hitbox.width &&
+      firstX + first.hitbox.width > secondX &&
+      firstY < secondY + second.hitbox.height &&
+      firstY + first.hitbox.height > secondY
+    );
   }
 
   class CollisionSystem {
     constructor() {
-      this.playerBounds = null;
+      this.playerBounds = { x: 0, y: 0, width: 0, height: 0 };
       this.enemyBounds = [];
       this.collidingEnemies = new Set();
       this.contacts = [];
@@ -1603,17 +1674,26 @@
 
     /** Calculate each hitbox once and cache all player/enemy collisions. */
     update(player, enemies) {
-      this.playerBounds = getAABB(player);
-      this.enemyBounds = enemies.map((enemy) => ({
-        enemy,
-        bounds: getAABB(enemy),
-      }));
-      this.collidingEnemies = new Set();
-      this.contacts = [];
+      getAABB(player, this.playerBounds);
+      this.collidingEnemies.clear();
+      this.contacts.length = 0;
 
-      for (const { enemy, bounds } of this.enemyBounds) {
-        const intersection = getAABBIntersection(this.playerBounds, bounds);
-        if (!intersection) {
+      for (let index = 0; index < enemies.length; index += 1) {
+        const enemy = enemies[index];
+        let record = this.enemyBounds[index];
+        if (!record) {
+          record = {
+            enemy,
+            bounds: { x: 0, y: 0, width: 0, height: 0 },
+            contact: { enemy, separationX: 0, separationY: 0 },
+          };
+          this.enemyBounds[index] = record;
+        }
+        record.enemy = enemy;
+        const bounds = getAABB(enemy, record.bounds);
+        const contact = record.contact;
+        contact.enemy = enemy;
+        if (!boundsIntersect(this.playerBounds, bounds)) {
           continue;
         }
 
@@ -1637,18 +1717,22 @@
             : 1;
 
         this.collidingEnemies.add(enemy);
-        this.contacts.push({
-          enemy,
-          separationX: resolveOnX ? direction * (spriteOverlapX + 0.5) : 0,
-          separationY: resolveOnX ? 0 : direction * (spriteOverlapY + 0.5),
-        });
+        contact.separationX = resolveOnX
+          ? direction * (spriteOverlapX + 0.5)
+          : 0;
+        contact.separationY = resolveOnX
+          ? 0
+          : direction * (spriteOverlapY + 0.5);
+        this.contacts.push(contact);
       }
+      this.enemyBounds.length = enemies.length;
     }
   }
 
   class CollisionResponseSystem {
     constructor() {
       this.activeContacts = new Set();
+      this.currentContacts = new Set();
       this.events = [];
       this.elapsedSeconds = 0;
     }
@@ -1657,7 +1741,8 @@
     update(player, collisionSystem, deltaSeconds) {
       this.elapsedSeconds += deltaSeconds;
 
-      const currentContacts = new Set();
+      const currentContacts = this.currentContacts;
+      currentContacts.clear();
       let contactStarted = false;
       for (const contact of collisionSystem.contacts) {
         currentContacts.add(contact.enemy);
@@ -1688,8 +1773,10 @@
         damageApplied = true;
       }
 
+      this.currentContacts = this.activeContacts;
+      this.currentContacts.clear();
       this.activeContacts = currentContacts;
-      collisionSystem.playerBounds = getAABB(player);
+      getAABB(player, collisionSystem.playerBounds);
       return contactStarted || damageApplied;
     }
 
@@ -1906,12 +1993,16 @@
     }
 
     update(deltaSeconds) {
-      for (const effect of this.effects) {
+      let activeCount = 0;
+      for (let index = 0; index < this.effects.length; index += 1) {
+        const effect = this.effects[index];
         effect.update(deltaSeconds);
+        if (effect.elapsedSeconds < effect.durationSeconds) {
+          this.effects[activeCount] = effect;
+          activeCount += 1;
+        }
       }
-      this.effects = this.effects.filter(
-        (effect) => effect.elapsedSeconds < effect.durationSeconds,
-      );
+      this.effects.length = activeCount;
     }
 
     render(context) {
@@ -1926,17 +2017,51 @@
   }
 
   class Particle {
-    constructor(x, y, options) {
+    constructor(
+      x,
+      y,
+      velocityX,
+      velocityY,
+      gravity,
+      lifetimeSeconds,
+      size,
+      opacity,
+      color,
+    ) {
+      this.reset(
+        x,
+        y,
+        velocityX,
+        velocityY,
+        gravity,
+        lifetimeSeconds,
+        size,
+        opacity,
+        color,
+      );
+    }
+
+    reset(
+      x,
+      y,
+      velocityX,
+      velocityY,
+      gravity,
+      lifetimeSeconds,
+      size,
+      opacity,
+      color,
+    ) {
       this.x = x;
       this.y = y;
-      this.velocityX = options.velocityX;
-      this.velocityY = options.velocityY;
-      this.gravity = options.gravity;
-      this.lifetimeSeconds = options.lifetimeSeconds;
+      this.velocityX = velocityX;
+      this.velocityY = velocityY;
+      this.gravity = gravity;
+      this.lifetimeSeconds = lifetimeSeconds;
       this.elapsedSeconds = 0;
-      this.size = options.size;
-      this.opacity = options.opacity;
-      this.color = options.color;
+      this.size = size;
+      this.opacity = opacity;
+      this.color = color;
     }
 
     update(deltaSeconds) {
@@ -1973,6 +2098,7 @@
 
       this.maxParticles = maxParticles;
       this.particles = [];
+      this.pool = [];
     }
 
     spawn(type, x, y, options = {}) {
@@ -1996,7 +2122,11 @@
       const spawnCount = Math.min(count, this.maxParticles);
       const overflow = this.particles.length + spawnCount - this.maxParticles;
       if (overflow > 0) {
-        this.particles.splice(0, overflow);
+        for (let index = 0; index < overflow; index += 1) {
+          this.pool.push(this.particles[index]);
+        }
+        this.particles.copyWithin(0, overflow);
+        this.particles.length -= overflow;
       }
 
       for (let index = 0; index < spawnCount; index += 1) {
@@ -2009,29 +2139,54 @@
           Math.random() * (effect.maxLifetime - effect.minLifetime);
         const size =
           effect.minSize + Math.random() * (effect.maxSize - effect.minSize);
-        this.particles.push(
-          new Particle(x, y, {
-            velocityX: Math.cos(angle) * speed,
-            velocityY: Math.sin(angle) * speed,
-            gravity: effect.gravity,
+        const velocityX = Math.cos(angle) * speed;
+        const velocityY = Math.sin(angle) * speed;
+        const color = options.color || effect.color;
+        let particle = this.pool.pop();
+        if (particle) {
+          particle.reset(
+            x,
+            y,
+            velocityX,
+            velocityY,
+            effect.gravity,
             lifetimeSeconds,
             size,
             opacity,
-            color: options.color || effect.color,
-          }),
-        );
+            color,
+          );
+        } else {
+          particle = new Particle(
+            x,
+            y,
+            velocityX,
+            velocityY,
+            effect.gravity,
+            lifetimeSeconds,
+            size,
+            opacity,
+            color,
+          );
+        }
+        this.particles.push(particle);
       }
 
       return spawnCount;
     }
 
     update(deltaSeconds) {
-      for (const particle of this.particles) {
+      let activeCount = 0;
+      for (let index = 0; index < this.particles.length; index += 1) {
+        const particle = this.particles[index];
         particle.update(deltaSeconds);
+        if (particle.elapsedSeconds < particle.lifetimeSeconds) {
+          this.particles[activeCount] = particle;
+          activeCount += 1;
+        } else if (this.pool.length < this.maxParticles) {
+          this.pool.push(particle);
+        }
       }
-      this.particles = this.particles.filter(
-        (particle) => particle.elapsedSeconds < particle.lifetimeSeconds,
-      );
+      this.particles.length = activeCount;
     }
 
     render(context) {
@@ -2047,7 +2202,12 @@
     }
 
     clear() {
-      this.particles = [];
+      for (const particle of this.particles) {
+        if (this.pool.length < this.maxParticles) {
+          this.pool.push(particle);
+        }
+      }
+      this.particles.length = 0;
     }
   }
 
@@ -2222,12 +2382,16 @@
     }
 
     update(deltaSeconds) {
-      for (const notice of this.notices) {
+      let activeCount = 0;
+      for (let index = 0; index < this.notices.length; index += 1) {
+        const notice = this.notices[index];
         notice.update(deltaSeconds);
+        if (notice.elapsedSeconds < notice.durationSeconds) {
+          this.notices[activeCount] = notice;
+          activeCount += 1;
+        }
       }
-      this.notices = this.notices.filter(
-        (notice) => notice.elapsedSeconds < notice.durationSeconds,
-      );
+      this.notices.length = activeCount;
     }
 
     render(context) {
@@ -2244,6 +2408,7 @@
   class PowerUpSystem {
     constructor(powerUps) {
       this.activeItems = powerUps;
+      this.updatedActivations = [];
       this.collectedItems = new Set();
       this.activeEffects = new Map();
       this.events = [];
@@ -2255,19 +2420,21 @@
       this.elapsedSeconds += deltaSeconds;
       this.updateActiveEffects(player, deltaSeconds, collectionEffects, feedback);
 
-      const playerBounds = getAABB(player);
-      const remainingItems = [];
-      const activatedItems = [];
-      for (const powerUp of this.activeItems) {
+      const activeItems = this.activeItems;
+      const activatedItems = this.updatedActivations;
+      activatedItems.length = 0;
+      let activeCount = 0;
+      for (let index = 0; index < activeItems.length; index += 1) {
+        const powerUp = activeItems[index];
         powerUp.update(deltaSeconds);
-        const overlap = getAABBIntersection(playerBounds, getAABB(powerUp));
         if (
-          !overlap ||
+          !hitboxesIntersect(player, powerUp) ||
           powerUp.collected ||
           this.collectedItems.has(powerUp)
         ) {
           if (!powerUp.collected) {
-            remainingItems.push(powerUp);
+            activeItems[activeCount] = powerUp;
+            activeCount += 1;
           }
           continue;
         }
@@ -2278,7 +2445,7 @@
           activatedItems.push(powerUp);
         }
       }
-      this.activeItems = remainingItems;
+      activeItems.length = activeCount;
       return activatedItems;
     }
 
@@ -2334,13 +2501,6 @@
       }
     }
 
-    getActiveStatuses() {
-      return [...this.activeEffects.entries()].map(([type, effect]) => ({
-        label: POWER_UP_CONFIG[type].label,
-        remainingSeconds: effect.remainingSeconds,
-      }));
-    }
-
     recordEvent(type, powerUp, details = {}) {
       this.events.push({
         type,
@@ -2364,6 +2524,7 @@
       }
 
       this.activeItems = collectibles;
+      this.collectedThisFrame = [];
       this.respawnDelaySeconds = respawnDelaySeconds;
       this.pendingRespawns = [];
       this.collectedItems = new Set();
@@ -2375,23 +2536,22 @@
     update(player, deltaSeconds, scoreSystem, scorePopups, effects) {
       this.elapsedSeconds += deltaSeconds;
       this.updateRespawns(deltaSeconds);
-      const playerBounds = getAABB(player);
-      const remainingItems = [];
-      const collectedItems = [];
+      const activeItems = this.activeItems;
+      const collectedItems = this.collectedThisFrame;
+      collectedItems.length = 0;
+      let activeCount = 0;
 
-      for (const collectible of this.activeItems) {
+      for (let index = 0; index < activeItems.length; index += 1) {
+        const collectible = activeItems[index];
         collectible.update(deltaSeconds);
-        const overlap = getAABBIntersection(
-          playerBounds,
-          getAABB(collectible),
-        );
         if (
-          !overlap ||
+          !hitboxesIntersect(player, collectible) ||
           collectible.collected ||
           this.collectedItems.has(collectible)
         ) {
           if (!collectible.collected) {
-            remainingItems.push(collectible);
+            activeItems[activeCount] = collectible;
+            activeCount += 1;
           }
           continue;
         }
@@ -2423,13 +2583,14 @@
         this.recordEvent(collectible, points);
       }
 
-      this.activeItems = remainingItems;
+      activeItems.length = activeCount;
       return collectedItems;
     }
 
     updateRespawns(deltaSeconds) {
-      const pendingRespawns = [];
-      for (const respawn of this.pendingRespawns) {
+      let pendingCount = 0;
+      for (let index = 0; index < this.pendingRespawns.length; index += 1) {
+        const respawn = this.pendingRespawns[index];
         respawn.remainingSeconds = Math.max(
           0,
           respawn.remainingSeconds - deltaSeconds,
@@ -2439,10 +2600,11 @@
             new Collectible(respawn.x, respawn.y, respawn.type),
           );
         } else {
-          pendingRespawns.push(respawn);
+          this.pendingRespawns[pendingCount] = respawn;
+          pendingCount += 1;
         }
       }
-      this.pendingRespawns = pendingRespawns;
+      this.pendingRespawns.length = pendingCount;
     }
 
     recordEvent(collectible, points) {
@@ -2860,9 +3022,10 @@
       const verticalDirection = vertical < 0 ? "up" : vertical > 0 ? "down" : "";
       const horizontalDirection =
         horizontal < 0 ? "left" : horizontal > 0 ? "right" : "";
-      this.movementDirection = [verticalDirection, horizontalDirection]
-        .filter(Boolean)
-        .join("-");
+      this.movementDirection =
+        verticalDirection && horizontalDirection
+          ? `${verticalDirection}-${horizontalDirection}`
+          : verticalDirection || horizontalDirection;
 
       const distance =
         (this.speed * this.speedMultiplier * deltaSeconds) / inputLength;
@@ -3090,9 +3253,12 @@
           this.powerUpSystem,
         ),
       );
-      this.previousFrameTime = 0;
+      this.initialized = false;
+      this.isRunning = false;
+      this.previousFrameTime = null;
       this.animationFrameId = null;
       this.loop = this.loop.bind(this);
+      this.handleVisibilityChange = this.handleVisibilityChange.bind(this);
     }
 
     createEnemies() {
@@ -3115,13 +3281,31 @@
 
     /** Set up input and rendering, then start the animation loop. */
     initialize() {
+      if (this.initialized) {
+        return;
+      }
+
+      this.initialized = true;
+      this.isRunning = true;
       this.input.initialize();
       this.renderer.initialize();
-      this.animationFrameId = window.requestAnimationFrame(this.loop);
+      document.addEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange,
+      );
+      this.handleVisibilityChange();
     }
 
     loop(timestamp) {
-      const elapsedMilliseconds = timestamp - this.previousFrameTime;
+      this.animationFrameId = null;
+      if (!this.isRunning || document.hidden) {
+        return;
+      }
+
+      const elapsedMilliseconds =
+        this.previousFrameTime === null
+          ? 0
+          : Math.max(0, timestamp - this.previousFrameTime);
       const deltaSeconds = Math.min(
         elapsedMilliseconds / 1000,
         MAX_DELTA_SECONDS,
@@ -3149,7 +3333,38 @@
         this.scoreSystem,
         this.powerUpSystem,
       );
-      this.animationFrameId = window.requestAnimationFrame(this.loop);
+      this.scheduleFrame();
+    }
+
+    scheduleFrame() {
+      if (
+        this.isRunning &&
+        !document.hidden &&
+        this.animationFrameId === null
+      ) {
+        this.animationFrameId = window.requestAnimationFrame(this.loop);
+      }
+    }
+
+    stopLoop() {
+      if (this.animationFrameId !== null) {
+        window.cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
+      }
+      this.previousFrameTime = null;
+    }
+
+    handleVisibilityChange() {
+      if (document.hidden) {
+        this.input.clear();
+        this.soundManager.updateMovement(false, 0);
+        this.gameState.pause();
+        this.stopLoop();
+        return;
+      }
+
+      this.previousFrameTime = null;
+      this.scheduleFrame();
     }
 
     /** Advance particle visuals, then advance gameplay while the game is active. */
@@ -3276,7 +3491,7 @@
       }
 
       const points = this.scoreSystem.awardEnemyDefeat(enemy);
-      this.enemies = this.enemies.filter((activeEnemy) => activeEnemy !== enemy);
+      this.enemies.splice(this.enemies.indexOf(enemy), 1);
       if (points > 0) {
         this.soundManager.play("enemyDefeat");
         this.particleSystem.spawn(
@@ -3302,7 +3517,8 @@
     }
 
     removeDefeatedEnemies() {
-      for (const enemy of [...this.enemies]) {
+      for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
+        const enemy = this.enemies[index];
         if (enemy.health === 0) {
           this.defeatEnemy(enemy);
         }
@@ -3351,7 +3567,13 @@
     }
   }
 
+  let activeGame = null;
+
   function initializeGame() {
+    if (activeGame) {
+      return;
+    }
+
     const canvas = document.querySelector("#game-canvas");
 
     if (!(canvas instanceof HTMLCanvasElement)) {
@@ -3360,6 +3582,7 @@
 
     const game = new Game(canvas);
     game.initialize();
+    activeGame = game;
   }
 
   window.addEventListener("DOMContentLoaded", initializeGame, { once: true });
