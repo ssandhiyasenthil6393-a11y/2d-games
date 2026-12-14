@@ -5,6 +5,12 @@
   const LOGICAL_HEIGHT = 720;
   const BACKGROUND_COLOR = "#111827";
   const MAX_DELTA_SECONDS = 0.1;
+  const SCROLL_KEYS = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+  ]);
 
   class InputHandler {
     constructor() {
@@ -22,10 +28,16 @@
     }
 
     handleKeyDown(event) {
+      if (SCROLL_KEYS.has(event.code)) {
+        event.preventDefault();
+      }
       this.keys.add(event.code);
     }
 
     handleKeyUp(event) {
+      if (SCROLL_KEYS.has(event.code)) {
+        event.preventDefault();
+      }
       this.keys.delete(event.code);
     }
 
@@ -439,16 +451,25 @@
       this.height = 66;
       this.speed = 220;
       this.direction = "right";
+      this.movementDirection = "idle";
       this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
       this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
     }
 
-    /** Move by normalized input and keep the player inside the logical canvas. */
+    /** Move at a consistent speed, track direction, and clamp to the canvas. */
     move(horizontal, vertical, deltaSeconds) {
       const inputLength = Math.hypot(horizontal, vertical);
       if (inputLength === 0) {
+        this.movementDirection = "idle";
         return;
       }
+
+      const verticalDirection = vertical < 0 ? "up" : vertical > 0 ? "down" : "";
+      const horizontalDirection =
+        horizontal < 0 ? "left" : horizontal > 0 ? "right" : "";
+      this.movementDirection = [verticalDirection, horizontalDirection]
+        .filter(Boolean)
+        .join("-");
 
       const distance = (this.speed * deltaSeconds) / inputLength;
       this.x = Math.max(
@@ -592,8 +613,18 @@
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
-    /** Update game state; gameplay systems will be added here later. */
-    update(_deltaSeconds) {}
+    /** Read movement keys and advance the player using the frame delta. */
+    update(deltaSeconds) {
+      const keys = this.input.keys;
+      const horizontal =
+        Number(keys.has("ArrowRight") || keys.has("KeyD")) -
+        Number(keys.has("ArrowLeft") || keys.has("KeyA"));
+      const vertical =
+        Number(keys.has("ArrowDown") || keys.has("KeyS")) -
+        Number(keys.has("ArrowUp") || keys.has("KeyW"));
+
+      this.player.move(horizontal, vertical, deltaSeconds);
+    }
   }
 
   function initializeGame() {
