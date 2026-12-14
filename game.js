@@ -7,6 +7,7 @@
   const MAX_DELTA_SECONDS = 0.1;
   const PLAYER_MAX_HEALTH = 3;
   const GAME_DURATION_SECONDS = 180;
+  const BEST_SCORE_STORAGE_KEY = "canvas-wilds-best-score";
   const GAME_STATES = Object.freeze({
     MENU: "MENU",
     PLAYING: "PLAYING",
@@ -57,7 +58,6 @@
   class GameStateManager {
     constructor(durationSeconds) {
       this.state = GAME_STATES.PLAYING;
-      this.score = 0;
       this.durationSeconds = durationSeconds;
       this.elapsedSeconds = 0;
       this.remainingSeconds = durationSeconds;
@@ -107,18 +107,9 @@
     }
 
     reset() {
-      this.score = 0;
       this.elapsedSeconds = 0;
       this.remainingSeconds = this.durationSeconds;
       this.state = GAME_STATES.PLAYING;
-      this.notify();
-    }
-
-    addScore(points) {
-      if (!Number.isFinite(points)) {
-        throw new TypeError("Score increments must be finite numbers.");
-      }
-      this.score += points;
       this.notify();
     }
 
@@ -147,11 +138,92 @@
     }
   }
 
+  class ScoreSystem {
+    constructor() {
+      this.currentScore = 0;
+      this.sessionHighScore = 0;
+      this.bestScore = this.loadBestScore();
+      this.awardedEnemies = new Set();
+      this.listeners = new Set();
+    }
+
+    subscribe(listener) {
+      this.listeners.add(listener);
+      listener(this);
+      return () => this.listeners.delete(listener);
+    }
+
+    awardEnemyDefeat(enemy) {
+      if (enemy.health > 0 || this.awardedEnemies.has(enemy)) {
+        return 0;
+      }
+      if (!Number.isSafeInteger(enemy.scoreValue) || enemy.scoreValue <= 0) {
+        throw new RangeError("Defeated enemies must have a positive integer score value.");
+      }
+
+      this.awardedEnemies.add(enemy);
+      this.currentScore += enemy.scoreValue;
+      this.sessionHighScore = Math.max(
+        this.sessionHighScore,
+        this.currentScore,
+      );
+      if (this.currentScore > this.bestScore) {
+        this.bestScore = this.currentScore;
+        this.saveBestScore();
+      }
+      this.notify();
+      return enemy.scoreValue;
+    }
+
+    resetCurrentScore() {
+      this.currentScore = 0;
+      this.notify();
+    }
+
+    loadBestScore() {
+      try {
+        const storedScore = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
+        if (storedScore === null) {
+          return 0;
+        }
+
+        const score = Number(storedScore);
+        if (!Number.isSafeInteger(score) || score < 0) {
+          console.error("Stored best score is invalid and was ignored.");
+          return 0;
+        }
+        return score;
+      } catch (error) {
+        console.error("Unable to load the saved best score.", error);
+        return 0;
+      }
+    }
+
+    saveBestScore() {
+      try {
+        window.localStorage.setItem(
+          BEST_SCORE_STORAGE_KEY,
+          String(this.bestScore),
+        );
+      } catch (error) {
+        console.error("Unable to save the best score.", error);
+      }
+    }
+
+    notify() {
+      for (const listener of this.listeners) {
+        listener(this);
+      }
+    }
+  }
+
   class HudRenderer {
     constructor({ onPause, onMenu, onAction }) {
       this.health = this.getElement("hud-health");
       this.healthFill = this.getElement("hud-health-fill");
       this.score = this.getElement("hud-score");
+      this.sessionHighScore = this.getElement("hud-session-high");
+      this.bestScore = this.getElement("hud-best-score");
       this.time = this.getElement("hud-time");
       this.enemies = this.getElement("hud-enemies");
       this.playerStatus = this.getElement("hud-player-status");
@@ -178,7 +250,7 @@
     }
 
     /** Synchronize all HUD displays from the current game and entity data. */
-    update(gameState, player, enemies) {
+    update(gameState, player, enemies, scoreSystem) {
       const healthSystem = player.healthSystem;
       this.setText(
         this.health,
@@ -192,7 +264,12 @@
       if (this.healthFill.style.width !== healthWidth) {
         this.healthFill.style.width = healthWidth;
       }
-      this.setText(this.score, gameState.score.toLocaleString());
+      this.setText(this.score, scoreSystem.currentScore.toLocaleString());
+      this.setText(
+        this.sessionHighScore,
+        scoreSystem.sessionHighScore.toLocaleString(),
+      );
+      this.setText(this.bestScore, scoreSystem.bestScore.toLocaleString());
       this.setText(this.time, this.formatTime(gameState.remainingSeconds));
       this.setText(this.enemies, String(enemies.length));
       this.setText(
@@ -278,6 +355,76 @@
     }
   }
 
+  class ScorePopup {
+    constructor(x, y, points) {
+      this.x = x;
+      this.y = y;
+      this.points = points;
+      this.duration = 1.15;
+      this.elapsed = 0;
+    }
+
+    update(deltaSeconds) {
+      this.elapsed += deltaSeconds;
+    }
+
+    render(context) {
+      const progress = this.elapsed / this.duration;
+      const opacity = Math.max(0, 1 - progress);
+      if (opacity === 0) {
+        return;
+      }
+
+      const label = `+${this.points}`;
+      const popupY = this.y - this.elapsed * 30;
+      context.save();
+      context.globalAlpha = opacity;
+      context.font = '700 17px "Segoe UI", sans-serif';
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      const width = context.measureText(label).width + 20;
+      context.fillStyle = "rgba(12, 24, 32, 0.88)";
+      context.strokeStyle = "rgba(245, 214, 137, 0.8)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.roundRect(this.x - width / 2, popupY - 13, width, 26, 8);
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#ffe6a3";
+      context.fillText(label, this.x, popupY);
+      context.restore();
+    }
+  }
+
+  class ScorePopupManager {
+    constructor() {
+      this.popups = [];
+    }
+
+    spawn(x, y, points) {
+      this.popups.push(new ScorePopup(x, y, points));
+    }
+
+    update(deltaSeconds) {
+      for (const popup of this.popups) {
+        popup.update(deltaSeconds);
+      }
+      this.popups = this.popups.filter(
+        (popup) => popup.elapsed < popup.duration,
+      );
+    }
+
+    render(context) {
+      for (const popup of this.popups) {
+        popup.render(context);
+      }
+    }
+
+    clear() {
+      this.popups = [];
+    }
+  }
+
   class Renderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -319,7 +466,7 @@
     }
 
     /** Render the complete static environment behind future game objects. */
-    render(player, enemies, collisionSystem, debugMode) {
+    render(player, enemies, collisionSystem, debugMode, scorePopups) {
       this.renderBackground();
       for (const enemy of enemies) {
         enemy.render(this.context);
@@ -329,6 +476,7 @@
       if (debugMode) {
         this.renderCollisionDebug(collisionSystem);
       }
+      scorePopups.render(this.context);
     }
 
     renderCollisionDebug(collisionSystem) {
@@ -836,6 +984,7 @@
           height: 40,
           speed: 42,
           health: 2,
+          scoreValue: 50,
           detectionDistance: 400,
           hitbox: { offsetX: 5, offsetY: 7, width: 38, height: 31 },
         },
@@ -844,6 +993,7 @@
           height: 54,
           speed: 68,
           health: 1,
+          scoreValue: 100,
           detectionDistance: 320,
           hitbox: { offsetX: 8, offsetY: 5, width: 28, height: 44 },
         },
@@ -852,6 +1002,7 @@
           height: 38,
           speed: 34,
           health: 3,
+          scoreValue: 75,
           detectionDistance: 280,
           hitbox: { offsetX: 6, offsetY: 8, width: 38, height: 27 },
         },
@@ -866,6 +1017,7 @@
       this.height = design.height;
       this.speed = options.speed === undefined ? design.speed : options.speed;
       this.health = design.health;
+      this.scoreValue = design.scoreValue;
       this.detectionDistance =
         options.detectionDistance === undefined
           ? design.detectionDistance
@@ -912,6 +1064,15 @@
           LOGICAL_HEIGHT - this.height,
         ),
       );
+    }
+
+    takeDamage(amount = 1) {
+      if (!Number.isInteger(amount) || amount <= 0) {
+        throw new RangeError("Enemy damage must be a positive integer.");
+      }
+
+      this.health = Math.max(0, this.health - amount);
+      return this.health === 0;
     }
 
     /** Draw this enemy independently using its own procedural sprite. */
@@ -1374,6 +1535,8 @@
       this.player = new Player(150, 408, { maxHealth: PLAYER_MAX_HEALTH });
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
+      this.scoreSystem = new ScoreSystem();
+      this.scorePopups = new ScorePopupManager();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
       this.enemies = this.createEnemies();
@@ -1384,7 +1547,20 @@
         onAction: () => this.handleHudAction(),
       });
       this.gameState.subscribe(() =>
-        this.hud.update(this.gameState, this.player, this.enemies),
+        this.hud.update(
+          this.gameState,
+          this.player,
+          this.enemies,
+          this.scoreSystem,
+        ),
+      );
+      this.scoreSystem.subscribe(() =>
+        this.hud.update(
+          this.gameState,
+          this.player,
+          this.enemies,
+          this.scoreSystem,
+        ),
       );
       this.previousFrameTime = 0;
       this.animationFrameId = null;
@@ -1420,8 +1596,14 @@
         this.enemies,
         this.collisionSystem,
         this.debugMode,
+        this.scorePopups,
       );
-      this.hud.update(this.gameState, this.player, this.enemies);
+      this.hud.update(
+        this.gameState,
+        this.player,
+        this.enemies,
+        this.scoreSystem,
+      );
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
@@ -1432,6 +1614,8 @@
       }
 
       this.player.healthSystem.update(deltaSeconds);
+      this.scorePopups.update(deltaSeconds);
+      this.removeDefeatedEnemies();
       const keys = this.input.keys;
       const horizontal =
         Number(keys.has("ArrowRight") || keys.has("KeyD")) -
@@ -1451,6 +1635,52 @@
         deltaSeconds,
       );
       this.gameState.update(deltaSeconds, this.player);
+    }
+
+    damageEnemy(enemy, amount = 1) {
+      if (
+        this.gameState.state !== GAME_STATES.PLAYING ||
+        !this.enemies.includes(enemy)
+      ) {
+        return false;
+      }
+
+      enemy.takeDamage(amount);
+      if (enemy.health === 0) {
+        this.defeatEnemy(enemy);
+      }
+      return true;
+    }
+
+    defeatEnemy(enemy) {
+      if (!this.enemies.includes(enemy) || enemy.health > 0) {
+        return false;
+      }
+
+      const points = this.scoreSystem.awardEnemyDefeat(enemy);
+      this.enemies = this.enemies.filter((activeEnemy) => activeEnemy !== enemy);
+      if (points > 0) {
+        this.scorePopups.spawn(
+          enemy.x + enemy.width / 2,
+          enemy.y,
+          points,
+        );
+      }
+      this.hud.update(
+        this.gameState,
+        this.player,
+        this.enemies,
+        this.scoreSystem,
+      );
+      return true;
+    }
+
+    removeDefeatedEnemies() {
+      for (const enemy of [...this.enemies]) {
+        if (enemy.health === 0) {
+          this.defeatEnemy(enemy);
+        }
+      }
     }
 
     togglePause() {
@@ -1487,6 +1717,8 @@
       this.enemies = this.createEnemies();
       this.collisionSystem = new CollisionSystem();
       this.collisionResponse = new CollisionResponseSystem();
+      this.scorePopups.clear();
+      this.scoreSystem.resetCurrentScore();
       this.gameState.reset();
     }
   }

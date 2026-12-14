@@ -82,6 +82,25 @@ body {
   min-width: 150px;
 }
 
+.score-card {
+  min-width: 130px;
+}
+
+.score-records {
+  display: flex;
+  gap: 10px;
+  margin-top: 5px;
+  color: #9eb8b6;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-records strong {
+  margin-left: 2px;
+  color: #d3e2d4;
+  font-weight: 700;
+}
+
 .hud-label,
 .overlay-eyebrow {
   display: block;
@@ -260,6 +279,16 @@ body {
 
   .hud-status {
     font-size: 9px;
+  }
+
+  .score-records {
+    gap: 4px;
+    margin-top: 3px;
+    font-size: 7px;
+  }
+
+  .score-records strong {
+    margin-left: 1px;
   }
 
   .health-track {
