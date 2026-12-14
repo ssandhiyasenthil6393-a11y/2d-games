@@ -87,8 +87,11 @@
     }
 
     /** Render the complete static environment behind future game objects. */
-    render(player) {
+    render(player, enemies) {
       this.renderBackground();
+      for (const enemy of enemies) {
+        enemy.render(this.context);
+      }
       player.render(this.context);
     }
 
@@ -445,6 +448,183 @@
     context.restore();
   }
 
+  class Enemy {
+    constructor(x, y, type) {
+      const designs = {
+        slime: { width: 48, height: 40, speed: 42, health: 2 },
+        wisp: { width: 44, height: 54, speed: 68, health: 1 },
+        beetle: { width: 50, height: 38, speed: 34, health: 3 },
+      };
+      const design = designs[type];
+      if (!design) {
+        throw new Error(`Unknown enemy type: "${type}".`);
+      }
+
+      this.type = type;
+      this.width = design.width;
+      this.height = design.height;
+      this.speed = design.speed;
+      this.health = design.health;
+      this.x = Math.max(0, Math.min(x, LOGICAL_WIDTH - this.width));
+      this.y = Math.max(0, Math.min(y, LOGICAL_HEIGHT - this.height));
+    }
+
+    /** Move by elapsed time while keeping the full sprite within the canvas. */
+    move(horizontal, vertical, deltaSeconds) {
+      this.x = Math.max(
+        0,
+        Math.min(
+          this.x + horizontal * this.speed * deltaSeconds,
+          LOGICAL_WIDTH - this.width,
+        ),
+      );
+      this.y = Math.max(
+        0,
+        Math.min(
+          this.y + vertical * this.speed * deltaSeconds,
+          LOGICAL_HEIGHT - this.height,
+        ),
+      );
+    }
+
+    /** Draw this enemy independently using its own procedural sprite. */
+    render(context) {
+      context.save();
+      context.translate(this.x, this.y);
+      if (this.type === "slime") {
+        this.drawSlime(context);
+      } else if (this.type === "wisp") {
+        this.drawWisp(context);
+      } else {
+        this.drawBeetle(context);
+      }
+      context.restore();
+    }
+
+    drawSlime(context) {
+      context.fillStyle = "rgba(10, 20, 27, 0.3)";
+      context.beginPath();
+      context.ellipse(24, 39, 20, 4, 0, 0, Math.PI * 2);
+      context.fill();
+
+      const body = context.createLinearGradient(0, 5, 0, 38);
+      body.addColorStop(0, "#a9eb87");
+      body.addColorStop(1, "#4eaa78");
+      context.fillStyle = body;
+      context.strokeStyle = "#2f715f";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(3, 35);
+      context.quadraticCurveTo(1, 21, 8, 12);
+      context.quadraticCurveTo(15, 2, 25, 7);
+      context.quadraticCurveTo(39, 0, 45, 15);
+      context.quadraticCurveTo(51, 26, 46, 36);
+      context.quadraticCurveTo(24, 42, 3, 35);
+      context.closePath();
+      context.fill();
+      context.stroke();
+
+      context.fillStyle = "#f3f5cb";
+      context.beginPath();
+      context.ellipse(17, 24, 4, 5, 0, 0, Math.PI * 2);
+      context.ellipse(31, 24, 4, 5, 0, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#263c43";
+      context.beginPath();
+      context.arc(18, 25, 1.8, 0, Math.PI * 2);
+      context.arc(30, 25, 1.8, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#d4f79c";
+      context.beginPath();
+      context.ellipse(15, 15, 5, 2, -0.5, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    drawWisp(context) {
+      const glow = context.createRadialGradient(22, 27, 3, 22, 27, 34);
+      glow.addColorStop(0, "rgba(115, 224, 222, 0.38)");
+      glow.addColorStop(1, "rgba(115, 224, 222, 0)");
+      context.fillStyle = glow;
+      context.fillRect(-10, -6, 64, 68);
+
+      context.fillStyle = "#71cbd0";
+      context.strokeStyle = "#b4f1de";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(22, 3);
+      context.bezierCurveTo(40, 4, 44, 21, 41, 34);
+      context.lineTo(35, 47);
+      context.lineTo(27, 42);
+      context.lineTo(20, 50);
+      context.lineTo(13, 43);
+      context.lineTo(5, 47);
+      context.lineTo(3, 32);
+      context.bezierCurveTo(0, 17, 6, 4, 22, 3);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#213b4d";
+      context.beginPath();
+      context.ellipse(16, 25, 2, 4, 0, 0, Math.PI * 2);
+      context.ellipse(29, 25, 2, 4, 0, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "rgba(222, 255, 221, 0.7)";
+      context.beginPath();
+      context.arc(12, 14, 3, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    drawBeetle(context) {
+      context.fillStyle = "rgba(10, 20, 27, 0.3)";
+      context.beginPath();
+      context.ellipse(25, 37, 22, 4, 0, 0, Math.PI * 2);
+      context.fill();
+
+      context.strokeStyle = "#603e3a";
+      context.lineWidth = 3;
+      for (const legX of [10, 20, 31, 40]) {
+        context.beginPath();
+        context.moveTo(legX, 28);
+        context.lineTo(legX - 4, 35);
+        context.stroke();
+      }
+
+      context.fillStyle = "#7b5142";
+      context.beginPath();
+      context.ellipse(25, 24, 22, 13, 0, Math.PI, Math.PI * 2);
+      context.fill();
+      const shell = context.createLinearGradient(0, 10, 0, 35);
+      shell.addColorStop(0, "#f0b768");
+      shell.addColorStop(1, "#bc7048");
+      context.fillStyle = shell;
+      context.strokeStyle = "#744a3d";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(25, 23, 19, 13, 0, Math.PI, Math.PI * 2);
+      context.lineTo(44, 25);
+      context.quadraticCurveTo(42, 35, 25, 36);
+      context.quadraticCurveTo(8, 35, 6, 25);
+      context.closePath();
+      context.fill();
+      context.stroke();
+
+      context.strokeStyle = "rgba(111, 63, 53, 0.72)";
+      context.beginPath();
+      context.moveTo(25, 11);
+      context.lineTo(25, 35);
+      context.moveTo(16, 15);
+      context.lineTo(13, 29);
+      context.moveTo(34, 15);
+      context.lineTo(37, 29);
+      context.stroke();
+      context.fillStyle = "#493c3d";
+      context.beginPath();
+      context.arc(20, 22, 2, 0, Math.PI * 2);
+      context.arc(30, 22, 2, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
   class AnimationManager {
     constructor(animations) {
       this.animations = animations;
@@ -679,6 +859,11 @@
       this.input = new InputHandler();
       this.renderer = new Renderer(canvas);
       this.player = new Player(150, 408);
+      this.enemies = [
+        new Enemy(500, 362, "slime"),
+        new Enemy(825, 421, "wisp"),
+        new Enemy(1078, 328, "beetle"),
+      ];
       this.previousFrameTime = 0;
       this.animationFrameId = null;
       this.loop = this.loop.bind(this);
@@ -700,7 +885,7 @@
       this.previousFrameTime = timestamp;
 
       this.update(deltaSeconds);
-      this.renderer.render(this.player);
+      this.renderer.render(this.player, this.enemies);
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
