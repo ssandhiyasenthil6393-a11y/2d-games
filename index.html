@@ -19,6 +19,59 @@
         >
           Your browser does not support the HTML5 canvas element.
         </canvas>
+
+        <section class="game-hud" id="game-hud" aria-label="Game status">
+          <div class="hud-metrics">
+            <div class="hud-card health-card">
+              <span class="hud-label">Health</span>
+              <div class="hud-value-row">
+                <strong id="hud-health"></strong>
+                <span class="health-track" aria-hidden="true">
+                  <span id="hud-health-fill"></span>
+                </span>
+              </div>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Score</span>
+              <strong class="hud-value" id="hud-score"></strong>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Time</span>
+              <strong class="hud-value hud-time" id="hud-time"></strong>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Enemies</span>
+              <strong class="hud-value" id="hud-enemies"></strong>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Player</span>
+              <strong class="hud-value hud-status" id="hud-player-status"></strong>
+            </div>
+          </div>
+          <div class="hud-controls">
+            <span class="state-pill" id="hud-game-state"></span>
+            <button class="hud-button" id="hud-menu-button" type="button">
+              Menu
+            </button>
+            <button class="hud-button" id="hud-pause-button" type="button">
+              Pause
+            </button>
+          </div>
+        </section>
+
+        <section
+          class="state-overlay"
+          id="game-state-overlay"
+          aria-live="polite"
+          hidden
+        >
+          <div class="state-panel">
+            <span class="overlay-eyebrow" id="overlay-eyebrow"></span>
+            <h1 id="overlay-title"></h1>
+            <p id="overlay-message"></p>
+            <button class="overlay-button" id="overlay-action" type="button"></button>
+          </div>
+        </section>
       </div>
     </main>
   </body>

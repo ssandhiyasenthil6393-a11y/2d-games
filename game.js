@@ -5,6 +5,13 @@
   const LOGICAL_HEIGHT = 720;
   const BACKGROUND_COLOR = "#111827";
   const MAX_DELTA_SECONDS = 0.1;
+  const GAME_DURATION_SECONDS = 180;
+  const GAME_STATES = Object.freeze({
+    MENU: "MENU",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    GAME_OVER: "GAME_OVER",
+  });
   const SCROLL_KEYS = new Set([
     "ArrowUp",
     "ArrowDown",
@@ -43,6 +50,221 @@
 
     clear() {
       this.keys.clear();
+    }
+  }
+
+  class GameStateManager {
+    constructor(durationSeconds) {
+      this.state = GAME_STATES.PLAYING;
+      this.score = 0;
+      this.durationSeconds = durationSeconds;
+      this.elapsedSeconds = 0;
+      this.remainingSeconds = durationSeconds;
+      this.listeners = new Set();
+    }
+
+    subscribe(listener) {
+      this.listeners.add(listener);
+      listener(this);
+      return () => this.listeners.delete(listener);
+    }
+
+    setState(nextState) {
+      if (!Object.values(GAME_STATES).includes(nextState)) {
+        throw new Error(`Unknown game state: "${nextState}".`);
+      }
+      if (this.state === nextState) {
+        return;
+      }
+
+      this.state = nextState;
+      this.notify();
+    }
+
+    start() {
+      if (this.state === GAME_STATES.MENU) {
+        this.setState(GAME_STATES.PLAYING);
+      }
+    }
+
+    pause() {
+      if (this.state === GAME_STATES.PLAYING) {
+        this.setState(GAME_STATES.PAUSED);
+      }
+    }
+
+    resume() {
+      if (this.state === GAME_STATES.PAUSED) {
+        this.setState(GAME_STATES.PLAYING);
+      }
+    }
+
+    showMenu() {
+      if (this.state !== GAME_STATES.GAME_OVER) {
+        this.setState(GAME_STATES.MENU);
+      }
+    }
+
+    reset() {
+      this.score = 0;
+      this.elapsedSeconds = 0;
+      this.remainingSeconds = this.durationSeconds;
+      this.state = GAME_STATES.PLAYING;
+      this.notify();
+    }
+
+    addScore(points) {
+      if (!Number.isFinite(points)) {
+        throw new TypeError("Score increments must be finite numbers.");
+      }
+      this.score += points;
+      this.notify();
+    }
+
+    update(deltaSeconds, player) {
+      if (this.state !== GAME_STATES.PLAYING) {
+        return;
+      }
+
+      this.elapsedSeconds += deltaSeconds;
+      this.remainingSeconds = Math.max(
+        0,
+        this.durationSeconds - this.elapsedSeconds,
+      );
+      if (this.remainingSeconds === 0 || player.health === 0) {
+        this.setState(GAME_STATES.GAME_OVER);
+      }
+    }
+
+    notify() {
+      for (const listener of this.listeners) {
+        listener(this);
+      }
+    }
+  }
+
+  class HudRenderer {
+    constructor({ onPause, onMenu, onAction }) {
+      this.health = this.getElement("hud-health");
+      this.healthFill = this.getElement("hud-health-fill");
+      this.score = this.getElement("hud-score");
+      this.time = this.getElement("hud-time");
+      this.enemies = this.getElement("hud-enemies");
+      this.playerStatus = this.getElement("hud-player-status");
+      this.stateLabel = this.getElement("hud-game-state");
+      this.menuButton = this.getElement("hud-menu-button");
+      this.pauseButton = this.getElement("hud-pause-button");
+      this.overlay = this.getElement("game-state-overlay");
+      this.overlayEyebrow = this.getElement("overlay-eyebrow");
+      this.overlayTitle = this.getElement("overlay-title");
+      this.overlayMessage = this.getElement("overlay-message");
+      this.overlayAction = this.getElement("overlay-action");
+
+      this.menuButton.addEventListener("click", onMenu);
+      this.pauseButton.addEventListener("click", onPause);
+      this.overlayAction.addEventListener("click", onAction);
+    }
+
+    getElement(id) {
+      const element = document.getElementById(id);
+      if (!element) {
+        throw new Error(`Required HUD element "#${id}" was not found.`);
+      }
+      return element;
+    }
+
+    /** Synchronize all HUD displays from the current game and entity data. */
+    update(gameState, player, enemies) {
+      this.setText(this.health, `${player.health}/${player.maxHealth}`);
+      const healthRatio =
+        player.maxHealth > 0 ? player.health / player.maxHealth : 0;
+      const healthWidth = `${Math.min(1, Math.max(0, healthRatio)) * 100}%`;
+      if (this.healthFill.style.width !== healthWidth) {
+        this.healthFill.style.width = healthWidth;
+      }
+      this.setText(this.score, gameState.score.toLocaleString());
+      this.setText(this.time, this.formatTime(gameState.remainingSeconds));
+      this.setText(this.enemies, String(enemies.length));
+      this.setText(
+        this.playerStatus,
+        this.getPlayerStatus(gameState, player),
+      );
+      this.setText(this.stateLabel, gameState.state.replace("_", " "));
+
+      const isPlaying = gameState.state === GAME_STATES.PLAYING;
+      this.pauseButton.hidden =
+        gameState.state === GAME_STATES.MENU ||
+        gameState.state === GAME_STATES.GAME_OVER;
+      this.pauseButton.textContent = isPlaying ? "Pause" : "Resume";
+      this.menuButton.hidden =
+        gameState.state === GAME_STATES.MENU ||
+        gameState.state === GAME_STATES.GAME_OVER;
+      this.overlay.hidden = isPlaying;
+      this.updateOverlay(gameState.state);
+    }
+
+    setText(element, value) {
+      if (element.textContent !== value) {
+        element.textContent = value;
+      }
+    }
+
+    getPlayerStatus(gameState, player) {
+      if (player.health === 0) {
+        return "DEFEATED";
+      }
+      if (gameState.state === GAME_STATES.PAUSED) {
+        return "PAUSED";
+      }
+      if (gameState.state === GAME_STATES.MENU) {
+        return "READY";
+      }
+      if (gameState.state === GAME_STATES.GAME_OVER) {
+        return "COMPLETE";
+      }
+      if (player.isInvulnerable) {
+        return "INVULNERABLE";
+      }
+      return player.movementDirection === "idle" ? "IDLE" : "MOVING";
+    }
+
+    formatTime(seconds) {
+      const totalSeconds = Math.max(0, Math.ceil(seconds));
+      const minutes = Math.floor(totalSeconds / 60);
+      const remainder = totalSeconds % 60;
+      return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+    }
+
+    updateOverlay(state) {
+      const overlayCopy = {
+        [GAME_STATES.MENU]: {
+          eyebrow: "READY WHEN YOU ARE",
+          title: "Into the Wilds",
+          message: "Move with WASD or the arrow keys. Stay alert out there.",
+          action: "Start game",
+        },
+        [GAME_STATES.PAUSED]: {
+          eyebrow: "TAKE A BREATHER",
+          title: "Game paused",
+          message: "Your expedition is standing by.",
+          action: "Resume",
+        },
+        [GAME_STATES.GAME_OVER]: {
+          eyebrow: "EXPEDITION COMPLETE",
+          title: "Game over",
+          message: "Ready to head back out?",
+          action: "Play again",
+        },
+      };
+      const copy = overlayCopy[state];
+      if (!copy) {
+        return;
+      }
+
+      this.setText(this.overlayEyebrow, copy.eyebrow);
+      this.setText(this.overlayTitle, copy.title);
+      this.setText(this.overlayMessage, copy.message);
+      this.setText(this.overlayAction, copy.action);
     }
   }
 
@@ -907,7 +1129,8 @@
       this.direction = "down";
       this.movementDirection = "idle";
       this.hitbox = { offsetX: 8, offsetY: 4, width: 30, height: 60 };
-      this.health = 3;
+      this.maxHealth = 3;
+      this.health = this.maxHealth;
       this.invulnerabilityRemaining = 0;
       this.isInvulnerable = false;
       this.hitFlashRemaining = 0;
@@ -1103,14 +1326,27 @@
       this.collisionResponse = new CollisionResponseSystem();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
-      this.enemies = [
+      this.enemies = this.createEnemies();
+      this.gameState = new GameStateManager(GAME_DURATION_SECONDS);
+      this.hud = new HudRenderer({
+        onPause: () => this.togglePause(),
+        onMenu: () => this.gameState.showMenu(),
+        onAction: () => this.handleHudAction(),
+      });
+      this.gameState.subscribe(() =>
+        this.hud.update(this.gameState, this.player, this.enemies),
+      );
+      this.previousFrameTime = 0;
+      this.animationFrameId = null;
+      this.loop = this.loop.bind(this);
+    }
+
+    createEnemies() {
+      return [
         new Enemy(500, 362, "slime"),
         new Enemy(825, 421, "wisp"),
         new Enemy(1078, 328, "beetle"),
       ];
-      this.previousFrameTime = 0;
-      this.animationFrameId = null;
-      this.loop = this.loop.bind(this);
     }
 
     /** Set up input and rendering, then start the animation loop. */
@@ -1135,11 +1371,16 @@
         this.collisionSystem,
         this.debugMode,
       );
+      this.hud.update(this.gameState, this.player, this.enemies);
       this.animationFrameId = window.requestAnimationFrame(this.loop);
     }
 
     /** Read movement keys and advance the player using the frame delta. */
     update(deltaSeconds) {
+      if (this.gameState.state !== GAME_STATES.PLAYING) {
+        return;
+      }
+
       const keys = this.input.keys;
       const horizontal =
         Number(keys.has("ArrowRight") || keys.has("KeyD")) -
@@ -1158,6 +1399,47 @@
         this.collisionSystem,
         deltaSeconds,
       );
+      this.gameState.update(deltaSeconds, this.player);
+    }
+
+    togglePause() {
+      if (this.gameState.state === GAME_STATES.PLAYING) {
+        this.gameState.pause();
+      } else if (this.gameState.state === GAME_STATES.PAUSED) {
+        this.gameState.resume();
+      }
+    }
+
+    handleHudAction() {
+      if (this.gameState.state === GAME_STATES.MENU) {
+        this.gameState.start();
+      } else if (this.gameState.state === GAME_STATES.PAUSED) {
+        this.gameState.resume();
+      } else if (this.gameState.state === GAME_STATES.GAME_OVER) {
+        this.restart();
+      }
+    }
+
+    restart() {
+      this.player.x = 150;
+      this.player.y = 408;
+      this.player.health = this.player.maxHealth;
+      this.player.invulnerabilityRemaining = 0;
+      this.player.isInvulnerable = false;
+      this.player.hitFlashRemaining = 0;
+      this.player.direction = "down";
+      this.player.movementDirection = "idle";
+      this.player.animationManager = new AnimationManager(
+        createPlayerAnimations(),
+      );
+      this.player.animationFrame = this.player.animationManager.update(
+        "idle_down",
+        0,
+      );
+      this.enemies = this.createEnemies();
+      this.collisionSystem = new CollisionSystem();
+      this.collisionResponse = new CollisionResponseSystem();
+      this.gameState.reset();
     }
   }
 
