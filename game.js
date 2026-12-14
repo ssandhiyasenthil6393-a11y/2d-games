@@ -136,6 +136,19 @@
       }),
     }),
   });
+  const SCREEN_EFFECTS_CONFIG = Object.freeze({
+    shakeIntensity: 5.5,
+    shakeDurationSeconds: 0.24,
+    maxShakeOffset: 6,
+    damageFlashDurationSeconds: 0.28,
+    damageFlashOpacity: 0.2,
+    transitionDurationSeconds: 0.34,
+    transitionOpacity: 0.3,
+    zoomEnabled: true,
+    zoomIntensity: 0.025,
+    zoomDurationSeconds: 0.3,
+    maxCameraZoom: 1.04,
+  });
   const ENEMY_PARTICLE_COLORS = Object.freeze({
     slime: "#a9eb87",
     wisp: "#83e5eb",
@@ -365,6 +378,149 @@
         }
       }
       this.musicVoices = [];
+    }
+  }
+
+  class ScreenEffectsManager {
+    constructor(config = {}) {
+      this.config = { ...SCREEN_EFFECTS_CONFIG, ...config };
+      this.gameState = null;
+      this.shakeRemainingSeconds = 0;
+      this.shakeElapsedSeconds = 0;
+      this.zoomRemainingSeconds = 0;
+      this.damageFlashRemainingSeconds = 0;
+      this.transitionElapsedSeconds = 0;
+      this.transitionActive = false;
+    }
+
+    setGameState(state) {
+      if (this.gameState === state) {
+        return;
+      }
+
+      if (this.gameState !== null) {
+        this.transitionElapsedSeconds = 0;
+        this.transitionActive = this.config.transitionDurationSeconds > 0;
+      }
+      this.gameState = state;
+    }
+
+    triggerDamage() {
+      this.shakeRemainingSeconds = this.config.shakeDurationSeconds;
+      this.shakeElapsedSeconds = 0;
+      this.damageFlashRemainingSeconds =
+        this.config.damageFlashDurationSeconds;
+      if (this.config.zoomEnabled) {
+        this.zoomRemainingSeconds = this.config.zoomDurationSeconds;
+      }
+    }
+
+    clearImpactEffects() {
+      this.shakeRemainingSeconds = 0;
+      this.shakeElapsedSeconds = 0;
+      this.zoomRemainingSeconds = 0;
+      this.damageFlashRemainingSeconds = 0;
+    }
+
+    update(deltaSeconds) {
+      if (this.shakeRemainingSeconds > 0) {
+        this.shakeRemainingSeconds = Math.max(
+          0,
+          this.shakeRemainingSeconds - deltaSeconds,
+        );
+        this.shakeElapsedSeconds += deltaSeconds;
+      }
+      this.zoomRemainingSeconds = Math.max(
+        0,
+        this.zoomRemainingSeconds - deltaSeconds,
+      );
+      this.damageFlashRemainingSeconds = Math.max(
+        0,
+        this.damageFlashRemainingSeconds - deltaSeconds,
+      );
+
+      if (this.transitionActive) {
+        this.transitionElapsedSeconds += deltaSeconds;
+        if (
+          this.transitionElapsedSeconds >=
+          this.config.transitionDurationSeconds
+        ) {
+          this.transitionElapsedSeconds =
+            this.config.transitionDurationSeconds;
+          this.transitionActive = false;
+        }
+      }
+    }
+
+    getCameraTransform() {
+      const shakeProgress = Math.min(
+        1,
+        Math.max(
+          0,
+          this.config.shakeDurationSeconds > 0
+            ? this.shakeElapsedSeconds / this.config.shakeDurationSeconds
+            : 1,
+        ),
+      );
+      const shakeStrength =
+        this.config.shakeIntensity * Math.sin(Math.PI * shakeProgress);
+      const offsetX = Math.max(
+        -this.config.maxShakeOffset,
+        Math.min(
+          Math.sin(this.shakeElapsedSeconds * 46) * shakeStrength,
+          this.config.maxShakeOffset,
+        ),
+      );
+      const offsetY = Math.max(
+        -this.config.maxShakeOffset,
+        Math.min(
+          Math.cos(this.shakeElapsedSeconds * 39) *
+            shakeStrength *
+            0.7,
+          this.config.maxShakeOffset,
+        ),
+      );
+      const zoomProgress =
+        this.config.zoomDurationSeconds > 0
+          ? 1 -
+            this.zoomRemainingSeconds / this.config.zoomDurationSeconds
+          : 0;
+      const zoom =
+        1 +
+        (this.config.zoomEnabled
+          ? this.config.zoomIntensity * Math.sin(Math.PI * zoomProgress)
+          : 0);
+
+      return {
+        offsetX,
+        offsetY,
+        zoom: Math.min(this.config.maxCameraZoom, zoom),
+      };
+    }
+
+    render(context) {
+      if (this.damageFlashRemainingSeconds > 0) {
+        const progress =
+          this.damageFlashRemainingSeconds /
+          this.config.damageFlashDurationSeconds;
+        context.save();
+        context.globalAlpha = this.config.damageFlashOpacity * progress;
+        context.fillStyle = "#ef5364";
+        context.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        context.restore();
+      }
+
+      if (this.transitionActive) {
+        const progress =
+          this.transitionElapsedSeconds /
+          this.config.transitionDurationSeconds;
+        context.save();
+        context.globalAlpha =
+          this.config.transitionOpacity * Math.sin(Math.PI * progress);
+        context.fillStyle = "#080d17";
+        context.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        context.restore();
+      }
     }
   }
 
@@ -936,7 +1092,21 @@
       collectionEffects,
       powerUpFeedback,
       particles,
+      screenEffects,
     ) {
+      const camera = screenEffects.getCameraTransform();
+      this.context.save();
+      this.context.fillStyle = BACKGROUND_COLOR;
+      this.context.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      this.context.restore();
+      this.context.save();
+      this.context.translate(
+        LOGICAL_WIDTH / 2 + camera.offsetX,
+        LOGICAL_HEIGHT / 2 + camera.offsetY,
+      );
+      this.context.scale(camera.zoom, camera.zoom);
+      this.context.translate(-LOGICAL_WIDTH / 2, -LOGICAL_HEIGHT / 2);
+
       this.renderBackground();
       for (const enemy of enemies) {
         enemy.render(this.context);
@@ -956,6 +1126,8 @@
       collectionEffects.render(this.context);
       powerUpFeedback.render(this.context);
       particles.render(this.context);
+      this.context.restore();
+      screenEffects.render(this.context);
     }
 
     renderCollisionDebug(collisionSystem) {
@@ -2761,6 +2933,7 @@
       this.scorePopups = new ScorePopupManager();
       this.collectionEffects = new CollectionEffectManager();
       this.particleSystem = new ParticleSystem();
+      this.screenEffects = new ScreenEffectsManager();
       this.powerUpFeedback = new PowerUpFeedbackManager();
       this.debugMode =
         new URLSearchParams(window.location.search).get("debug") === "1";
@@ -2792,6 +2965,7 @@
       this.hud.updateSoundControls(this.soundManager);
       this.gameState.subscribe(() => {
         this.soundManager.setGameState(this.gameState.state);
+        this.screenEffects.setGameState(this.gameState.state);
         this.hud.update(
           this.gameState,
           this.player,
@@ -2866,6 +3040,7 @@
         this.collectionEffects,
         this.powerUpFeedback,
         this.particleSystem,
+        this.screenEffects,
       );
       this.hud.update(
         this.gameState,
@@ -2880,6 +3055,7 @@
     /** Advance particle visuals, then advance gameplay while the game is active. */
     update(deltaSeconds) {
       this.particleSystem.update(deltaSeconds);
+      this.screenEffects.update(deltaSeconds);
       if (this.gameState.state !== GAME_STATES.PLAYING) {
         return;
       }
@@ -2941,6 +3117,7 @@
         );
       }
       this.collisionSystem.update(this.player, this.enemies);
+      const healthBeforeCollision = this.player.healthSystem.currentHealth;
       const collisionOccurred = this.collisionResponse.update(
         this.player,
         this.collisionSystem,
@@ -2957,6 +3134,9 @@
             { color: ENEMY_PARTICLE_COLORS[contact.enemy.type] },
           );
         }
+      }
+      if (this.player.healthSystem.currentHealth < healthBeforeCollision) {
+        this.screenEffects.triggerDamage();
       }
       this.gameState.update(deltaSeconds, this.player);
     }
@@ -3050,6 +3230,7 @@
       this.collectionEffects.clear();
       this.particleSystem.clear();
       this.powerUpFeedback.clear();
+      this.screenEffects.clearImpactEffects();
       this.scoreSystem.resetCurrentScore();
       this.gameState.reset();
     }
