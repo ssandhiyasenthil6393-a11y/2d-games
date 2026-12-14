@@ -45,8 +45,9 @@
   ]);
 
   class InputHandler {
-    constructor() {
+    constructor(onEscape = () => {}) {
       this.keys = new Set();
+      this.onEscape = onEscape;
       this.onKeyDown = this.handleKeyDown.bind(this);
       this.onKeyUp = this.handleKeyUp.bind(this);
       this.onBlur = this.clear.bind(this);
@@ -60,6 +61,14 @@
     }
 
     handleKeyDown(event) {
+      if (event.code === "Escape") {
+        event.preventDefault();
+        if (!event.repeat) {
+          this.onEscape();
+        }
+        return;
+      }
+
       if (SCROLL_KEYS.has(event.code)) {
         event.preventDefault();
       }
@@ -84,7 +93,7 @@
         throw new RangeError("Game duration must be a positive finite number.");
       }
 
-      this.state = GAME_STATES.PLAYING;
+      this.state = GAME_STATES.MENU;
       this.durationSeconds = durationSeconds;
       this.elapsedSeconds = 0;
       this.remainingSeconds = durationSeconds;
@@ -266,7 +275,7 @@
   }
 
   class HudRenderer {
-    constructor({ onPause, onMenu, onAction }) {
+    constructor({ onPause, onMenu, onStart, onResume, onRestart }) {
       this.health = this.getElement("hud-health");
       this.healthFill = this.getElement("hud-health-fill");
       this.score = this.getElement("hud-score");
@@ -283,11 +292,15 @@
       this.overlayEyebrow = this.getElement("overlay-eyebrow");
       this.overlayTitle = this.getElement("overlay-title");
       this.overlayMessage = this.getElement("overlay-message");
-      this.overlayAction = this.getElement("overlay-action");
+      this.overlayStart = this.getElement("overlay-start-game");
+      this.overlayResume = this.getElement("overlay-resume");
+      this.overlayRestart = this.getElement("overlay-restart");
 
       this.menuButton.addEventListener("click", onMenu);
       this.pauseButton.addEventListener("click", onPause);
-      this.overlayAction.addEventListener("click", onAction);
+      this.overlayStart.addEventListener("click", onStart);
+      this.overlayResume.addEventListener("click", onResume);
+      this.overlayRestart.addEventListener("click", onRestart);
     }
 
     getElement(id) {
@@ -396,26 +409,22 @@
               eyebrow: "TIME EXPIRED",
               title: "Time's up",
               message: "The expedition timer has run out. Ready to try again?",
-              action: "Play again",
             }
           : {
               eyebrow: "EXPEDITION COMPLETE",
               title: "Game over",
               message: "Ready to head back out?",
-              action: "Play again",
             };
       const overlayCopy = {
         [GAME_STATES.MENU]: {
           eyebrow: "READY WHEN YOU ARE",
           title: "Into the Wilds",
           message: "Move with WASD or the arrow keys. Stay alert out there.",
-          action: "Start game",
         },
         [GAME_STATES.PAUSED]: {
           eyebrow: "TAKE A BREATHER",
           title: "Game paused",
           message: "Your expedition is standing by.",
-          action: "Resume",
         },
         [GAME_STATES.GAME_OVER]: gameOverCopy,
       };
@@ -427,7 +436,11 @@
       this.setText(this.overlayEyebrow, copy.eyebrow);
       this.setText(this.overlayTitle, copy.title);
       this.setText(this.overlayMessage, copy.message);
-      this.setText(this.overlayAction, copy.action);
+      this.overlayStart.hidden = state !== GAME_STATES.MENU;
+      this.overlayResume.hidden = state !== GAME_STATES.PAUSED;
+      this.overlayRestart.hidden =
+        state !== GAME_STATES.PAUSED &&
+        state !== GAME_STATES.GAME_OVER;
     }
   }
 
@@ -2227,7 +2240,7 @@
 
   class Game {
     constructor(canvas) {
-      this.input = new InputHandler();
+      this.input = new InputHandler(() => this.togglePause());
       this.renderer = new Renderer(canvas);
       this.player = new Player(150, 408, { maxHealth: PLAYER_MAX_HEALTH });
       this.collisionSystem = new CollisionSystem();
@@ -2245,7 +2258,9 @@
       this.hud = new HudRenderer({
         onPause: () => this.togglePause(),
         onMenu: () => this.gameState.showMenu(),
-        onAction: () => this.handleHudAction(),
+        onStart: () => this.gameState.start(),
+        onResume: () => this.gameState.resume(),
+        onRestart: () => this.restart(),
       });
       this.gameState.subscribe(() =>
         this.hud.update(
@@ -2429,16 +2444,6 @@
         this.gameState.pause();
       } else if (this.gameState.state === GAME_STATES.PAUSED) {
         this.gameState.resume();
-      }
-    }
-
-    handleHudAction() {
-      if (this.gameState.state === GAME_STATES.MENU) {
-        this.gameState.start();
-      } else if (this.gameState.state === GAME_STATES.PAUSED) {
-        this.gameState.resume();
-      } else if (this.gameState.state === GAME_STATES.GAME_OVER) {
-        this.restart();
       }
     }
 

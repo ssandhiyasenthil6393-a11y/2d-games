@@ -255,11 +255,26 @@ body {
   line-height: 1.5;
 }
 
+.overlay-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overlay-actions button[hidden] {
+  display: none;
+}
+
 .overlay-button {
   min-width: 145px;
   padding: 10px 16px;
   background: #396e5b;
   font-size: 13px;
+}
+
+.overlay-button-secondary {
+  background: #243b42;
 }
 
 @media (max-width: 720px) {
