@@ -181,6 +181,41 @@ body {
   pointer-events: auto;
 }
 
+.sound-controls {
+  position: absolute;
+  z-index: 4;
+  right: clamp(12px, 2vw, 26px);
+  bottom: clamp(12px, 2vw, 26px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgb(187 218 212 / 18%);
+  border-radius: 9px;
+  background: rgb(9 18 29 / 86%);
+  box-shadow: 0 5px 18px rgb(0 0 0 / 18%);
+  backdrop-filter: blur(8px);
+  color: #b6c8c3;
+  font-family: Inter, "Segoe UI", sans-serif;
+  pointer-events: auto;
+}
+
+.volume-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.volume-control input {
+  width: 82px;
+  height: 14px;
+  margin: 0;
+  accent-color: #9ed5b5;
+  cursor: pointer;
+}
+
 .state-pill {
   padding: 0 8px;
   color: #a7e4c6;
@@ -375,6 +410,22 @@ body {
     align-self: flex-end;
     gap: 4px;
     padding: 4px;
+  }
+
+  .sound-controls {
+    right: 8px;
+    bottom: 8px;
+    gap: 5px;
+    padding: 4px 6px;
+  }
+
+  .volume-control {
+    gap: 4px;
+    font-size: 8px;
+  }
+
+  .volume-control input {
+    width: 60px;
   }
 
   .hud-button {

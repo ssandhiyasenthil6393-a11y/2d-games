@@ -43,6 +43,276 @@
     "ArrowLeft",
     "ArrowRight",
   ]);
+  const SOUND_EFFECTS = Object.freeze({
+    movement: {
+      startFrequency: 150,
+      endFrequency: 95,
+      durationSeconds: 0.07,
+      volume: 0.1,
+      type: "sine",
+    },
+    collision: {
+      startFrequency: 190,
+      endFrequency: 70,
+      durationSeconds: 0.18,
+      volume: 0.24,
+      type: "sawtooth",
+    },
+    collectible: {
+      startFrequency: 560,
+      endFrequency: 920,
+      durationSeconds: 0.14,
+      volume: 0.16,
+      type: "sine",
+    },
+    powerUp: {
+      startFrequency: 350,
+      endFrequency: 880,
+      durationSeconds: 0.28,
+      volume: 0.18,
+      type: "triangle",
+    },
+    enemyDefeat: {
+      startFrequency: 620,
+      endFrequency: 170,
+      durationSeconds: 0.24,
+      volume: 0.14,
+      type: "square",
+    },
+    gameOver: {
+      startFrequency: 330,
+      endFrequency: 95,
+      durationSeconds: 0.55,
+      volume: 0.2,
+      type: "triangle",
+    },
+  });
+
+  class SoundManager {
+    constructor() {
+      this.context = null;
+      this.masterGain = null;
+      this.musicVoices = [];
+      this.volume = 0.35;
+      this.muted = false;
+      this.currentGameState = GAME_STATES.MENU;
+      this.movementInterval = 0.38;
+      this.movementRemaining = 0;
+      this.audioUnavailable = false;
+    }
+
+    unlock() {
+      if (!this.ensureAudioContext()) {
+        return;
+      }
+
+      if (this.context.state === "suspended") {
+        try {
+          const resumeTask = this.context.resume();
+          if (resumeTask && typeof resumeTask.catch === "function") {
+            resumeTask.catch((error) => {
+              console.warn("Unable to resume the audio context.", error);
+            });
+          }
+        } catch (error) {
+          console.warn("Unable to resume the audio context.", error);
+        }
+      }
+
+      if (
+        this.currentGameState === GAME_STATES.MENU ||
+        this.currentGameState === GAME_STATES.PLAYING
+      ) {
+        this.startMusic();
+      }
+    }
+
+    ensureAudioContext() {
+      if (this.context) {
+        return true;
+      }
+      if (this.audioUnavailable) {
+        return false;
+      }
+
+      const AudioContextConstructor =
+        window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextConstructor) {
+        this.audioUnavailable = true;
+        console.warn("Web Audio is not supported; game audio is disabled.");
+        return false;
+      }
+
+      try {
+        this.context = new AudioContextConstructor();
+        this.masterGain = this.context.createGain();
+        this.masterGain.connect(this.context.destination);
+        this.applyVolume();
+        return true;
+      } catch (error) {
+        this.audioUnavailable = true;
+        console.warn("Web Audio is unavailable; game audio is disabled.", error);
+        return false;
+      }
+    }
+
+    setGameState(state) {
+      this.currentGameState = state;
+      this.stopMovement();
+
+      if (state === GAME_STATES.GAME_OVER) {
+        this.stopMusic();
+        this.play("gameOver");
+      } else if (state === GAME_STATES.PAUSED) {
+        this.stopMusic();
+      } else if (
+        state === GAME_STATES.MENU ||
+        state === GAME_STATES.PLAYING
+      ) {
+        this.startMusic();
+      }
+    }
+
+    setVolume(volume) {
+      if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+        throw new RangeError("Volume must be between 0 and 1.");
+      }
+
+      this.volume = volume;
+      this.applyVolume();
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      this.applyVolume();
+      return this.muted;
+    }
+
+    applyVolume() {
+      if (!this.masterGain || !this.context) {
+        return;
+      }
+
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.volume,
+        this.context.currentTime,
+        0.025,
+      );
+    }
+
+    updateMovement(isMoving, deltaSeconds) {
+      if (
+        !isMoving ||
+        this.muted ||
+        !this.context ||
+        this.context.state !== "running"
+      ) {
+        this.stopMovement();
+        return;
+      }
+
+      this.movementRemaining -= deltaSeconds;
+      if (this.movementRemaining <= 0) {
+        this.play("movement");
+        this.movementRemaining = this.movementInterval;
+      }
+    }
+
+    stopMovement() {
+      this.movementRemaining = 0;
+    }
+
+    play(name) {
+      const sound = SOUND_EFFECTS[name];
+      if (!sound) {
+        throw new Error(`Unknown sound effect: "${name}".`);
+      }
+      if (
+        this.muted ||
+        !this.context ||
+        this.context.state !== "running"
+      ) {
+        return;
+      }
+
+      try {
+        const now = this.context.currentTime;
+        const oscillator = this.context.createOscillator();
+        const gain = this.context.createGain();
+        const endTime = now + sound.durationSeconds;
+
+        oscillator.type = sound.type;
+        oscillator.frequency.setValueAtTime(sound.startFrequency, now);
+        oscillator.frequency.exponentialRampToValueAtTime(
+          sound.endFrequency,
+          endTime,
+        );
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(sound.volume, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+        oscillator.connect(gain);
+        gain.connect(this.masterGain);
+        oscillator.addEventListener(
+          "ended",
+          () => {
+            oscillator.disconnect();
+            gain.disconnect();
+          },
+          { once: true },
+        );
+        oscillator.start(now);
+        oscillator.stop(endTime + 0.01);
+      } catch (error) {
+        console.warn(`Unable to play the "${name}" sound effect.`, error);
+      }
+    }
+
+    startMusic() {
+      if (
+        !this.context ||
+        this.context.state === "closed" ||
+        this.musicVoices.length > 0
+      ) {
+        return;
+      }
+
+      const notes = [
+        { frequency: 110, volume: 0.075, type: "sine" },
+        { frequency: 164.81, volume: 0.045, type: "sine" },
+        { frequency: 220, volume: 0.02, type: "triangle" },
+      ];
+
+      try {
+        for (const note of notes) {
+          const oscillator = this.context.createOscillator();
+          const gain = this.context.createGain();
+          oscillator.type = note.type;
+          oscillator.frequency.value = note.frequency;
+          gain.gain.value = note.volume;
+          oscillator.connect(gain);
+          gain.connect(this.masterGain);
+          oscillator.start();
+          this.musicVoices.push({ oscillator, gain });
+        }
+      } catch (error) {
+        this.stopMusic();
+        console.warn("Unable to start background music.", error);
+      }
+    }
+
+    stopMusic() {
+      for (const voice of this.musicVoices) {
+        try {
+          voice.oscillator.stop();
+          voice.oscillator.disconnect();
+          voice.gain.disconnect();
+        } catch (error) {
+          console.warn("Unable to stop a background music voice.", error);
+        }
+      }
+      this.musicVoices = [];
+    }
+  }
 
   class InputHandler {
     constructor(onEscape = () => {}) {
@@ -277,7 +547,15 @@
   }
 
   class HudRenderer {
-    constructor({ onPause, onMenu, onStart, onResume, onRestart }) {
+    constructor({
+      onPause,
+      onMenu,
+      onStart,
+      onResume,
+      onRestart,
+      onMute,
+      onVolume,
+    }) {
       this.health = this.getElement("hud-health");
       this.healthFill = this.getElement("hud-health-fill");
       this.score = this.getElement("hud-score");
@@ -302,12 +580,18 @@
       this.overlayStart = this.getElement("overlay-start-game");
       this.overlayResume = this.getElement("overlay-resume");
       this.overlayRestart = this.getElement("overlay-restart");
+      this.soundMuteButton = this.getElement("sound-mute-button");
+      this.soundVolume = this.getElement("sound-volume");
 
       this.menuButton.addEventListener("click", onMenu);
       this.pauseButton.addEventListener("click", onPause);
       this.overlayStart.addEventListener("click", onStart);
       this.overlayResume.addEventListener("click", onResume);
       this.overlayRestart.addEventListener("click", onRestart);
+      this.soundMuteButton.addEventListener("click", onMute);
+      this.soundVolume.addEventListener("input", () =>
+        onVolume(Number(this.soundVolume.value) / 100),
+      );
     }
 
     getElement(id) {
@@ -371,6 +655,25 @@
     setText(element, value) {
       if (element.textContent !== value) {
         element.textContent = value;
+      }
+    }
+
+    updateSoundControls(soundManager) {
+      this.setText(
+        this.soundMuteButton,
+        soundManager.muted ? "Sound Off" : "Sound On",
+      );
+      this.soundMuteButton.setAttribute(
+        "aria-pressed",
+        String(soundManager.muted),
+      );
+      this.soundMuteButton.setAttribute(
+        "aria-label",
+        soundManager.muted ? "Unmute sound" : "Mute sound",
+      );
+      const volumePercent = String(Math.round(soundManager.volume * 100));
+      if (this.soundVolume.value !== volumePercent) {
+        this.soundVolume.value = volumePercent;
       }
     }
 
@@ -1060,10 +1363,12 @@
       this.elapsedSeconds += deltaSeconds;
 
       const currentContacts = new Set();
+      let contactStarted = false;
       for (const contact of collisionSystem.contacts) {
         currentContacts.add(contact.enemy);
         if (!this.activeContacts.has(contact.enemy)) {
           this.recordEvent("contact", contact.enemy);
+          contactStarted = true;
         }
 
         player.x = Math.max(
@@ -1076,16 +1381,19 @@
         );
       }
 
+      let damageApplied = false;
       if (
         collisionSystem.contacts.length > 0 &&
         player.healthSystem.applyDamage()
       ) {
         const enemy = collisionSystem.contacts[0].enemy;
         this.recordEvent("player-hit", enemy);
+        damageApplied = true;
       }
 
       this.activeContacts = currentContacts;
       collisionSystem.playerBounds = getAABB(player);
+      return contactStarted || damageApplied;
     }
 
     recordEvent(type, enemy) {
@@ -1529,6 +1837,7 @@
 
       const playerBounds = getAABB(player);
       const remainingItems = [];
+      let activatedCount = 0;
       for (const powerUp of this.activeItems) {
         powerUp.update(deltaSeconds);
         const overlap = getAABBIntersection(playerBounds, getAABB(powerUp));
@@ -1545,9 +1854,12 @@
 
         powerUp.collected = true;
         this.collectedItems.add(powerUp);
-        this.activate(powerUp, player, collectionEffects, feedback);
+        if (this.activate(powerUp, player, collectionEffects, feedback)) {
+          activatedCount += 1;
+        }
       }
       this.activeItems = remainingItems;
+      return activatedCount;
     }
 
     activate(powerUp, player, collectionEffects, feedback) {
@@ -1561,7 +1873,7 @@
         const message = restored > 0 ? `+${restored} HEALTH` : "HEALTH FULL";
         feedback.spawn(x, y, message, config.color);
         this.recordEvent("activated", powerUp, { restored });
-        return;
+        return true;
       }
 
       this.activeEffects.set(powerUp.type, {
@@ -1574,6 +1886,7 @@
       }
       feedback.spawn(x, y, `${config.label} ACTIVE`, config.color);
       this.recordEvent("activated", powerUp);
+      return true;
     }
 
     updateActiveEffects(player, deltaSeconds, collectionEffects, feedback) {
@@ -1631,6 +1944,7 @@
       this.elapsedSeconds += deltaSeconds;
       const playerBounds = getAABB(player);
       const remainingItems = [];
+      let collectedCount = 0;
 
       for (const collectible of this.activeItems) {
         collectible.update(deltaSeconds);
@@ -1651,6 +1965,7 @@
 
         collectible.collected = true;
         this.collectedItems.add(collectible);
+        collectedCount += 1;
         const points = scoreSystem.awardCollectible(collectible);
         if (points > 0) {
           scorePopups.spawn(
@@ -1668,6 +1983,7 @@
       }
 
       this.activeItems = remainingItems;
+      return collectedCount;
     }
 
     recordEvent(collectible, points) {
@@ -2254,6 +2570,7 @@
   class Game {
     constructor(canvas) {
       this.input = new InputHandler(() => this.togglePause());
+      this.soundManager = new SoundManager();
       this.renderer = new Renderer(canvas);
       this.player = new Player(150, 408, { maxHealth: PLAYER_MAX_HEALTH });
       this.collisionSystem = new CollisionSystem();
@@ -2271,19 +2588,35 @@
       this.hud = new HudRenderer({
         onPause: () => this.togglePause(),
         onMenu: () => this.gameState.showMenu(),
-        onStart: () => this.gameState.start(),
-        onResume: () => this.gameState.resume(),
-        onRestart: () => this.restart(),
+        onStart: () => {
+          this.soundManager.unlock();
+          this.gameState.start();
+        },
+        onResume: () => {
+          this.soundManager.unlock();
+          this.gameState.resume();
+        },
+        onRestart: () => {
+          this.soundManager.unlock();
+          this.restart();
+        },
+        onMute: () => {
+          this.soundManager.toggleMute();
+          this.hud.updateSoundControls(this.soundManager);
+        },
+        onVolume: (volume) => this.soundManager.setVolume(volume),
       });
-      this.gameState.subscribe(() =>
+      this.hud.updateSoundControls(this.soundManager);
+      this.gameState.subscribe(() => {
+        this.soundManager.setGameState(this.gameState.state);
         this.hud.update(
           this.gameState,
           this.player,
           this.enemies,
           this.scoreSystem,
           this.powerUpSystem,
-        ),
-      );
+        );
+      });
       this.scoreSystem.subscribe(() =>
         this.hud.update(
           this.gameState,
@@ -2380,28 +2713,41 @@
         Number(keys.has("ArrowUp") || keys.has("KeyW"));
 
       this.player.move(horizontal, vertical, deltaSeconds);
-      this.powerUpSystem.update(
+      this.soundManager.updateMovement(
+        this.player.movementDirection !== "idle",
+        deltaSeconds,
+      );
+      const activatedPowerUps = this.powerUpSystem.update(
         this.player,
         deltaSeconds,
         this.collectionEffects,
         this.powerUpFeedback,
       );
+      if (activatedPowerUps > 0) {
+        this.soundManager.play("powerUp");
+      }
       for (const enemy of this.enemies) {
         enemy.update(this.player, deltaSeconds);
       }
-      this.collectibleSystem.update(
+      const collectedCount = this.collectibleSystem.update(
         this.player,
         deltaSeconds,
         this.scoreSystem,
         this.scorePopups,
         this.collectionEffects,
       );
+      if (collectedCount > 0) {
+        this.soundManager.play("collectible");
+      }
       this.collisionSystem.update(this.player, this.enemies);
-      this.collisionResponse.update(
+      const damageApplied = this.collisionResponse.update(
         this.player,
         this.collisionSystem,
         deltaSeconds,
       );
+      if (damageApplied) {
+        this.soundManager.play("collision");
+      }
       this.gameState.update(deltaSeconds, this.player);
     }
 
@@ -2428,6 +2774,7 @@
       const points = this.scoreSystem.awardEnemyDefeat(enemy);
       this.enemies = this.enemies.filter((activeEnemy) => activeEnemy !== enemy);
       if (points > 0) {
+        this.soundManager.play("enemyDefeat");
         this.scorePopups.spawn(
           enemy.x + enemy.width / 2,
           enemy.y,
@@ -2456,6 +2803,7 @@
       if (this.gameState.state === GAME_STATES.PLAYING) {
         this.gameState.pause();
       } else if (this.gameState.state === GAME_STATES.PAUSED) {
+        this.soundManager.unlock();
         this.gameState.resume();
       }
     }

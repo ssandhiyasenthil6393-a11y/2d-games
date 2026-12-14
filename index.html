@@ -64,6 +64,30 @@
           </div>
         </section>
 
+        <div class="sound-controls" aria-label="Sound controls">
+          <button
+            class="hud-button"
+            id="sound-mute-button"
+            type="button"
+            aria-label="Mute sound"
+            aria-pressed="false"
+          >
+            Sound On
+          </button>
+          <label class="volume-control" for="sound-volume">
+            <span>Volume</span>
+            <input
+              id="sound-volume"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="35"
+              aria-label="Game volume"
+            />
+          </label>
+        </div>
+
         <section
           class="state-overlay"
           id="game-state-overlay"
